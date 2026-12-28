@@ -73,7 +73,7 @@ class ConnectionsScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         const Text(
-                          'Names & Gmail are hidden. Online cars appear as Vehicle 1, Vehicle 2, ... and stopped cars (1+ min) auto-mark as Traffic.',
+                          'Names & Gmail are hidden. Online cars appear as Vehicle 1, Vehicle 2, ... and any car not moving 30m for 1 min auto-marks as Traffic.',
                           style: TextStyle(
                             fontSize: 12,
                             color: VanetColors.textDark,

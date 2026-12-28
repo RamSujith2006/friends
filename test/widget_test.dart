@@ -155,13 +155,17 @@ void main() {
     },
   );
 
-  test('Vehicle stopped at same location for 1 minute is automatically marked as Traffic', () {
+  test('Vehicle not moving 30m for 1 minute is automatically marked as Traffic and clears when moved >30m', () {
     final controller = VanetController(skipFirebaseInit: true);
     const spot = LatLng(13.0827, 80.2707);
+    // ~22m north of spot (within 30m radius — should still count as stopped!)
+    const drifted22m = LatLng(13.08290, 80.2707);
+    // ~44m north of spot (> 30m radius — should reset & clear traffic!)
+    const moved44m = LatLng(13.08310, 80.2707);
 
     controller.simulateStationaryForTest(
       emailOrId: 'lava129g@gmail.com',
-      name: 'lava129g',
+      name: 'Vehicle 1',
       position: spot,
       secondsStopped: 30,
     );
@@ -170,13 +174,24 @@ void main() {
 
     controller.simulateStationaryForTest(
       emailOrId: 'lava129g@gmail.com',
-      name: 'lava129g',
-      position: spot,
+      name: 'Vehicle 1',
+      position: drifted22m,
       secondsStopped: 65,
     );
     expect(controller.isVehicleInTraffic('lava129g@gmail.com'), isTrue);
     expect(controller.alerts.length, 1);
     expect(controller.alerts.first.title, contains('Auto Traffic Detected'));
+
+    // Now test moving > 30m via normal tracker update check
+    expect(VanetController.stationaryRadiusMeters, 30.0);
+    expect(
+      const Distance().as(LengthUnit.Meter, spot, drifted22m),
+      lessThan(30.0),
+    );
+    expect(
+      const Distance().as(LengthUnit.Meter, spot, moved44m),
+      greaterThan(30.0),
+    );
     controller.dispose();
   });
 

@@ -225,18 +225,51 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                 }).where((p) => p.points.isNotEmpty).toList(),
               ),
 
+            // 30-meter red Traffic Zone ring around any vehicle stopped 1+ min
+            if (widget.showVehicles &&
+                widget.vehicles.any((v) => v.isInTraffic))
+              CircleLayer(
+                circles: widget.vehicles
+                    .where((v) => v.isInTraffic)
+                    .map(
+                      (v) => CircleMarker(
+                        point: v.position,
+                        radius: 30,
+                        useRadiusInMeter: true,
+                        color: VanetColors.alertRed.withValues(alpha: 0.24),
+                        borderColor: VanetColors.alertRed,
+                        borderStrokeWidth: 2.5,
+                      ),
+                    )
+                    .toList(),
+              ),
+
             // Real Vehicles (Your GPS + Live Connected Peers) & Optional Active Alert Pin
+            // Sort so vehicles in TRAFFIC always render ON TOP of normal markers.
             MarkerLayer(
               markers: [
                 if (widget.showVehicles)
-                  ...List.generate(widget.vehicles.length, (i) {
+                  ...(() {
+                    final indices = List<int>.generate(
+                      widget.vehicles.length,
+                      (i) => i,
+                    )..sort((a, b) {
+                        final ta = widget.vehicles[a].isInTraffic ? 1 : 0;
+                        final tb = widget.vehicles[b].isInTraffic ? 1 : 0;
+                        if (ta != tb) return ta.compareTo(tb);
+                        final sa = widget.vehicles[a].isSelf ? 0 : 1;
+                        final sb = widget.vehicles[b].isSelf ? 0 : 1;
+                        return sa.compareTo(sb);
+                      });
+                    return indices;
+                  }()).map((i) {
                     final v = widget.vehicles[i];
                     final isSelected = i == widget.selectedVehicleIndex;
 
                     return Marker(
                       point: v.position,
-                      width: 112,
-                      height: 76,
+                      width: 156,
+                      height: 82,
                       child: GestureDetector(
                         onTap: widget.onVehicleTap != null
                             ? () => widget.onVehicleTap!(i)
@@ -252,10 +285,15 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                                   height: isSelected ? 46 : 40,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: v.bodyColor.withValues(alpha: 0.22),
+                                    color: (v.isInTraffic
+                                            ? VanetColors.alertRed
+                                            : v.bodyColor)
+                                        .withValues(alpha: 0.24),
                                     border: Border.all(
-                                      color: Colors.white,
-                                      width: 2,
+                                      color: v.isInTraffic
+                                          ? VanetColors.alertRed
+                                          : Colors.white,
+                                      width: v.isInTraffic ? 2.5 : 2,
                                     ),
                                   ),
                                 ),
@@ -266,7 +304,9 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                                     height: 30,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: v.bodyColor,
+                                      color: v.isInTraffic
+                                          ? VanetColors.alertRed
+                                          : v.bodyColor,
                                       border: Border.all(
                                         color: Colors.white,
                                         width: 2,
@@ -280,8 +320,10 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                                         ),
                                       ],
                                     ),
-                                    child: const Icon(
-                                      Icons.directions_car_rounded,
+                                    child: Icon(
+                                      v.isInTraffic
+                                          ? Icons.traffic_rounded
+                                          : Icons.directions_car_rounded,
                                       color: Colors.white,
                                       size: 17,
                                     ),
@@ -292,8 +334,8 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                             const SizedBox(height: 2),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
+                                horizontal: 8,
+                                vertical: 3,
                               ),
                               decoration: BoxDecoration(
                                 color: v.isInTraffic
@@ -302,7 +344,7 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                                 borderRadius: BorderRadius.circular(10),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.2),
+                                    color: Colors.black.withValues(alpha: 0.22),
                                     blurRadius: 4,
                                   ),
                                 ],
@@ -315,7 +357,7 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w800,
                                   color: v.isInTraffic
                                       ? Colors.white
                                       : VanetColors.textDark,
@@ -424,6 +466,20 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
   }
 
   Widget _buildGoogleMap() {
+    final circles = <gmaps.Circle>{
+      if (widget.showVehicles)
+        ...widget.vehicles.where((v) => v.isInTraffic).map(
+              (v) => gmaps.Circle(
+                circleId: gmaps.CircleId('traffic_${v.id}'),
+                center: gmaps.LatLng(v.position.latitude, v.position.longitude),
+                radius: 30,
+                fillColor: VanetColors.alertRed.withValues(alpha: 0.24),
+                strokeColor: VanetColors.alertRed,
+                strokeWidth: 2,
+              ),
+            ),
+    };
+
     final markers = <gmaps.Marker>{
       if (widget.showVehicles)
         ...List.generate(widget.vehicles.length, (i) {
@@ -433,13 +489,15 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
             position: gmaps.LatLng(v.position.latitude, v.position.longitude),
             rotation: v.headingRad * 180 / 3.14159265,
             infoWindow: gmaps.InfoWindow(
-              title: v.name,
+              title: v.isInTraffic ? '${v.name} • TRAFFIC' : v.name,
               snippet: '${v.speedKmh} km/h • ${v.roadName}',
             ),
             icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
-              v.isSelf
-                  ? gmaps.BitmapDescriptor.hueAzure
-                  : gmaps.BitmapDescriptor.hueGreen,
+              v.isInTraffic
+                  ? gmaps.BitmapDescriptor.hueRed
+                  : (v.isSelf
+                      ? gmaps.BitmapDescriptor.hueAzure
+                      : gmaps.BitmapDescriptor.hueGreen),
             ),
             onTap: widget.onVehicleTap != null
                 ? () => widget.onVehicleTap!(i)
@@ -477,6 +535,7 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
           trafficEnabled: widget.trafficEnabled,
           myLocationEnabled: false,
           zoomControlsEnabled: false,
+          circles: circles,
           markers: markers,
           onMapCreated: (c) => _googleController = c,
         ),

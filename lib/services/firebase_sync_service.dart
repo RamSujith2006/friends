@@ -334,6 +334,10 @@ class FirebaseSyncService {
     required int speedKmh,
     required bool sharingEnabled,
     bool isOnline = true,
+    int? stationarySinceMs,
+    double? stationaryAnchorLat,
+    double? stationaryAnchorLng,
+    bool inTraffic = false,
   }) async {
     if (!_firebaseReady || _db == null || email.trim().isEmpty) return;
     final key = emailKey(email);
@@ -345,6 +349,7 @@ class FirebaseSyncService {
         await ref.onDisconnect().update({
           'isOnline': false,
           'sharingEnabled': false,
+          'inTraffic': false,
           'updatedAt': ServerValue.timestamp,
         });
       } catch (_) {}
@@ -364,6 +369,10 @@ class FirebaseSyncService {
       'speed': speedKmh,
       'sharingEnabled': sharingEnabled,
       'isOnline': isOnline,
+      'inTraffic': inTraffic,
+      'stationarySinceMs': ?stationarySinceMs,
+      'stationaryAnchorLat': ?stationaryAnchorLat,
+      'stationaryAnchorLng': ?stationaryAnchorLng,
       'updatedAt': ServerValue.timestamp,
     });
   }
