@@ -103000,7 +103000,7 @@ A.aDn.prototype={
 $0(){return this.a.$1("phone")},
 $S:0}
 A.aDo.prototype={
-$0(){return this.a.$4$buildCommand$deviceLabel$filename$path("flutter build apk --release","Android Phone","vanet-livetrack.apk","downloads/vanet-livetrack.apk")},
+$0(){return this.a.$4$buildCommand$deviceLabel$filename$path("flutter build apk --release","Android Phone","vanet-livetrack.apk","/downloads/vanet-livetrack.apk")},
 $S:0}
 A.aDp.prototype={
 $0(){return this.a.$1("desktop")},

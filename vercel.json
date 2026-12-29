@@ -1,7 +1,26 @@
 {
+  "headers": [
+    {
+      "source": "/downloads/vanet-livetrack.apk",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"vanet-livetrack.apk\""
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!downloads/).*)",
       "destination": "/index.html"
     }
   ]

@@ -219,7 +219,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onSecondary: busy
                             ? null
                             : () => runPackageDownload(
-                                path: 'downloads/vanet-livetrack.apk',
+                                path: '/downloads/vanet-livetrack.apk',
                                 filename: 'vanet-livetrack.apk',
                                 deviceLabel: 'Android Phone',
                                 buildCommand: 'flutter build apk --release',
