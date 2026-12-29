@@ -172,7 +172,9 @@ class VanetController extends ChangeNotifier {
   String _myFriendUid = '';
   String _userName = '';
   String _userEmail = '';
-  bool _locationSharingEnabled = false; // OFF by default — only visible when user presses Start!
+  bool _locationSharingEnabled = false; // Global flag (true if sharing to all or >=1 friend)
+  bool _shareWithAllFriends = false;
+  final Set<String> _sharedFriendUids = {};
 
   // Friends & UID Search State
   List<FriendProfile> _friends = const [];
@@ -618,8 +620,26 @@ class VanetController extends ChangeNotifier {
       final lat = (val['lat'] as num?)?.toDouble();
       final lng = (val['lng'] as num?)?.toDouble();
 
-      if (!sharing || !isOnline || !isFresh || lat == null || lng == null) {
-        return; // Hide offline / stale friends from the map!
+      // Check per-friend sharing permission (shareToAll OR my 6-digit UID listed)
+      final hasExplicitShareFields =
+          val.containsKey('shareToAll') || val.containsKey('sharedToUids');
+      bool allowedForMe = !hasExplicitShareFields;
+      if (hasExplicitShareFields) {
+        final shareToAll = val['shareToAll'] == true;
+        final sharedMap = val['sharedToUids'];
+        final sharedToMe = sharedMap is Map &&
+            _myFriendUid.isNotEmpty &&
+            sharedMap[_myFriendUid] == true;
+        allowedForMe = shareToAll || sharedToMe;
+      }
+
+      if (!sharing ||
+          !allowedForMe ||
+          !isOnline ||
+          !isFresh ||
+          lat == null ||
+          lng == null) {
+        return; // Hide offline, stale, or unshared friends from the map!
       }
       freshKeys.add(normKey);
     });
@@ -854,7 +874,11 @@ class VanetController extends ChangeNotifier {
   FriendProfile? get searchedFriend => _searchedFriend;
   bool get isSearchingFriendUid => _isSearchingFriendUid;
   String? get friendSearchMessage => _friendSearchMessage;
-  bool get locationSharingEnabled => _locationSharingEnabled;
+  bool get shareWithAllFriends => _shareWithAllFriends;
+  int get sharedFriendCount =>
+      _shareWithAllFriends ? _friends.length : _sharedFriendUids.length;
+  bool isSharingWithFriend(String friendUid) =>
+      _shareWithAllFriends || _sharedFriendUids.contains(friendUid);
   bool get useGoogleMaps => _useGoogleMaps;
   bool get trafficLayerEnabled => _trafficLayerEnabled;
 
@@ -1027,6 +1051,8 @@ class VanetController extends ChangeNotifier {
       isOnline: isOnline,
       inTraffic: false,
       friendUid: _myFriendUid,
+      shareToAll: isOnline && _shareWithAllFriends,
+      sharedToUids: isOnline ? _sharedFriendUids.toList() : const [],
     );
   }
 
@@ -1271,13 +1297,19 @@ class VanetController extends ChangeNotifier {
     _userName = '';
     _userEmail = '';
     _uid = '';
+    _shareWithAllFriends = false;
+    _sharedFriendUids.clear();
     _locationSharingEnabled = false;
     _isLoggedIn = false;
     notifyListeners();
   }
 
+  bool get locationSharingEnabled => _locationSharingEnabled;
   void startLocationSharing() {
-    if (_locationSharingEnabled) return;
+    _shareWithAllFriends = true;
+    _sharedFriendUids
+      ..clear()
+      ..addAll(_friends.map((f) => f.friendUid));
     _locationSharingEnabled = true;
     _publishSelfLocation();
     _addLog('Started live location sharing to all ${_friends.length} friend(s)');
@@ -1285,10 +1317,37 @@ class VanetController extends ChangeNotifier {
   }
 
   void stopLocationSharing() {
-    if (!_locationSharingEnabled) return;
+    _shareWithAllFriends = false;
+    _sharedFriendUids.clear();
     _locationSharingEnabled = false;
     _publishSelfLocation();
     _addLog('Stopped live location sharing — hidden from all friends');
+    notifyListeners();
+  }
+
+  void toggleFriendLocationSharing(String friendUid) {
+    if (friendUid.isEmpty) return;
+    if (_shareWithAllFriends) {
+      // Transition from sharing-to-all -> sharing to everyone EXCEPT this friend
+      _shareWithAllFriends = false;
+      _sharedFriendUids
+        ..clear()
+        ..addAll(
+          _friends
+              .map((f) => f.friendUid)
+              .where((id) => id != friendUid),
+        );
+      _addLog('Stopped sharing with UID $friendUid');
+    } else if (_sharedFriendUids.contains(friendUid)) {
+      _sharedFriendUids.remove(friendUid);
+      _addLog('Stopped sharing with UID $friendUid');
+    } else {
+      _sharedFriendUids.add(friendUid);
+      _addLog('Started sharing live location ONLY with UID $friendUid');
+    }
+    _locationSharingEnabled =
+        _shareWithAllFriends || _sharedFriendUids.isNotEmpty;
+    _publishSelfLocation();
     notifyListeners();
   }
 
@@ -2111,7 +2170,11 @@ class VanetController extends ChangeNotifier {
   }
 
   Future<void> removeFriend(String peerFriendUid) async {
+    _sharedFriendUids.remove(peerFriendUid);
     _friends = _friends.where((f) => f.friendUid != peerFriendUid).toList();
+    _locationSharingEnabled =
+        _shareWithAllFriends || _sharedFriendUids.isNotEmpty;
+    _publishSelfLocation();
     _rebuildOnlinePeers();
     notifyListeners();
     await _firebaseSync.removeFriend(

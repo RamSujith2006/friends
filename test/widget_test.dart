@@ -363,6 +363,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.friends.length, 2);
       expect(controller.incomingFriendRequests, isEmpty);
+
+      // Single-friend sharing enables ONLY the targeted friend UID
+      controller.toggleFriendLocationSharing('482917');
+      expect(controller.locationSharingEnabled, isTrue);
+      expect(controller.shareWithAllFriends, isFalse);
+      expect(controller.isSharingWithFriend('482917'), isTrue);
+      expect(controller.isSharingWithFriend('739204'), isFalse);
+
+      // Stopping single-friend sharing disables sharing when none remain
+      controller.toggleFriendLocationSharing('482917');
+      expect(controller.locationSharingEnabled, isFalse);
+      expect(controller.isSharingWithFriend('482917'), isFalse);
     },
   );
 

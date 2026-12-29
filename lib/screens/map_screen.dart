@@ -805,9 +805,11 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        c.locationSharingEnabled
+                        c.shareWithAllFriends
                             ? 'You are sharing live to all friends'
-                            : 'Sharing stopped • Tap Start to share',
+                            : (c.locationSharingEnabled
+                                ? 'Sharing with ${c.sharedFriendCount} selected friend(s)'
+                                : 'Sharing stopped • Tap Start to share'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

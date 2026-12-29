@@ -378,6 +378,8 @@ class FirebaseSyncService {
     double? stationaryAnchorLng,
     bool inTraffic = false,
     String? friendUid,
+    bool shareToAll = false,
+    List<String> sharedToUids = const [],
   }) async {
     if (!_firebaseReady || _db == null || email.trim().isEmpty) return;
     final key = emailKey(email);
@@ -389,6 +391,7 @@ class FirebaseSyncService {
         await ref.onDisconnect().update({
           'isOnline': false,
           'sharingEnabled': false,
+          'shareToAll': false,
           'inTraffic': false,
           'updatedAt': ServerValue.timestamp,
         });
@@ -408,6 +411,10 @@ class FirebaseSyncService {
       'heading': headingDeg,
       'speed': speedKmh,
       'sharingEnabled': sharingEnabled,
+      'shareToAll': sharingEnabled && shareToAll,
+      'sharedToUids': {
+        for (final uid in sharedToUids) uid: true,
+      },
       'isOnline': isOnline,
       'inTraffic': inTraffic,
       'friendUid': ?friendUid,

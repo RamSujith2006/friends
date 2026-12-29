@@ -177,9 +177,11 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              c.locationSharingEnabled
+                              c.shareWithAllFriends
                                   ? 'Sharing Live to All Friends'
-                                  : 'Location Sharing Stopped',
+                                  : (c.locationSharingEnabled
+                                      ? 'Sharing with ${c.sharedFriendCount} Selected Friend(s)'
+                                      : 'Location Sharing Stopped'),
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
@@ -190,9 +192,11 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              c.locationSharingEnabled
+                              c.shareWithAllFriends
                                   ? 'All ${friends.length} friend(s) can see your live location right now.'
-                                  : 'Your location is hidden. Tap Start to share with all friends at once.',
+                                  : (c.locationSharingEnabled
+                                      ? 'Only the selected friend(s) below can see you.'
+                                      : 'Tap Start All to share with everyone, or Share on a single friend below.'),
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: VanetColors.textMuted,
@@ -661,102 +665,168 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   ) {
     final onlineRec = c.onlineRecordForFriend(friend.emailKey);
     final isOnline = onlineRec != null;
+    final sharingWithThis = c.isSharingWithFriend(friend.friendUid);
     final accent = isOnline ? VanetColors.successGreen : VanetColors.textMuted;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: sharingWithThis ? const Color(0xFFF0FDF4) : Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isOnline
+          color: (isOnline || sharingWithThis)
               ? VanetColors.successGreen.withValues(alpha: 0.45)
               : VanetColors.border,
         ),
       ),
       padding: const EdgeInsets.all(13),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              Icons.directions_car_filled_rounded,
-              color: accent,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Vehicle $vehicleNumber  •  UID: ${friend.friendUid}',
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: VanetColors.textDark,
-                  ),
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(height: 4),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    isOnline
-                        ? 'Sharing Live • ${onlineRec.peerSpeedKmh} km/h'
-                        : 'Not sharing',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: accent,
+                child: Icon(
+                  Icons.directions_car_filled_rounded,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Vehicle $vehicleNumber  •  UID: ${friend.friendUid}',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: VanetColors.textDark,
+                      ),
                     ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            isOnline
+                                ? 'Sharing Live • ${onlineRec.peerSpeedKmh} km/h'
+                                : 'Not sharing',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                        if (sharingWithThis)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: VanetColors.softBlueBg,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'You → Sharing',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: VanetColors.primaryBlue,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (isOnline && onlineRec.peerLocation != null)
+                IconButton(
+                  icon: const Icon(
+                    Icons.directions_rounded,
+                    color: VanetColors.successGreen,
+                  ),
+                  tooltip: 'Real road route',
+                  onPressed: () {
+                    c.routeToPeerByEmail(
+                      friend.email,
+                      label: 'Vehicle $vehicleNumber',
+                    );
+                    widget.onOpenMap();
+                  },
+                ),
+              if (isOnline)
+                IconButton(
+                  icon: const Icon(
+                    Icons.map_outlined,
+                    color: VanetColors.primaryBlue,
+                  ),
+                  tooltip: 'See on map',
+                  onPressed: widget.onOpenMap,
+                ),
+              IconButton(
+                icon: const Icon(
+                  Icons.person_remove_outlined,
+                  color: VanetColors.alertRed,
+                  size: 20,
+                ),
+                tooltip: 'Remove friend',
+                onPressed: () => c.removeFriend(friend.friendUid),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          sharingWithThis
+              ? OutlinedButton.icon(
+                  onPressed: () =>
+                      c.toggleFriendLocationSharing(friend.friendUid),
+                  icon: const Icon(Icons.stop_rounded, size: 17),
+                  label: Text('Stop Sharing with UID ${friend.friendUid}'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: VanetColors.alertRed,
+                    side: const BorderSide(color: VanetColors.alertRed),
+                    minimumSize: const Size(double.infinity, 38),
+                  ),
+                )
+              : FilledButton.icon(
+                  onPressed: () {
+                    c.toggleFriendLocationSharing(friend.friendUid);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Now sharing your live location with UID ${friend.friendUid}',
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.share_location_rounded, size: 17),
+                  label: Text('Share Location with UID ${friend.friendUid}'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: VanetColors.primaryBlue,
+                    minimumSize: const Size(double.infinity, 38),
                   ),
                 ),
-              ],
-            ),
-          ),
-          if (isOnline && onlineRec.peerLocation != null)
-            IconButton(
-              icon: const Icon(
-                Icons.directions_rounded,
-                color: VanetColors.successGreen,
-              ),
-              tooltip: 'Real road route',
-              onPressed: () {
-                c.routeToPeerByEmail(
-                  friend.email,
-                  label: 'Vehicle $vehicleNumber',
-                );
-                widget.onOpenMap();
-              },
-            ),
-          if (isOnline)
-            IconButton(
-              icon: const Icon(
-                Icons.map_outlined,
-                color: VanetColors.primaryBlue,
-              ),
-              tooltip: 'See on map',
-              onPressed: widget.onOpenMap,
-            ),
-          IconButton(
-            icon: const Icon(
-              Icons.person_remove_outlined,
-              color: VanetColors.alertRed,
-              size: 20,
-            ),
-            tooltip: 'Remove friend',
-            onPressed: () => c.removeFriend(friend.friendUid),
-          ),
         ],
       ),
     );
