@@ -6,6 +6,7 @@ import 'package:vehicle/models/vanet_data.dart';
 import 'package:vehicle/screens/connections_screen.dart';
 import 'package:vehicle/screens/notifications_screen.dart';
 import 'package:vehicle/screens/profile_screen.dart';
+import 'package:vehicle/services/firebase_sync_service.dart';
 import 'package:vehicle/services/routing_service.dart';
 import 'package:vehicle/services/vanet_security_pipeline_service.dart';
 import 'package:vehicle/state/vanet_controller.dart';
@@ -106,18 +107,17 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
       await tester.pumpAndSettle();
 
-      // 2. Map shows BG LIVE & online vehicles sheet
+      // 2. Map shows BG LIVE & online friends sheet
       expect(find.text('BG LIVE'), findsOneWidget);
-      expect(find.text('No Other Vehicles Online'), findsOneWidget);
+      expect(find.text('No Friends Online'), findsOneWidget);
 
-      // 3. Navigate directly to Peers tab -> anonymous privacy labels (no names/gmail!)
-      await tester.tap(find.text('Peers'));
+      // 3. Navigate directly to Friends tab -> 6-digit UID, search, friend list
+      await tester.tap(find.text('Friends'));
       await tester.pumpAndSettle();
-      expect(find.text('Live Connected Vehicles'), findsOneWidget);
-      expect(find.text('Privacy Mode: Anonymous Live Vehicles'), findsOneWidget);
-      expect(find.text('Pipeline'), findsNothing);
-      expect(find.text('Send Invitation'), findsNothing);
-      expect(find.text('Peer Gmail'), findsNothing);
+      expect(find.text('Friends & Live Sharing'), findsOneWidget);
+      expect(find.text('Your Unique Friend UID'), findsOneWidget);
+      expect(find.text('Add Friend by 6-Digit UID'), findsOneWidget);
+      expect(find.text('Friends List (0)'), findsOneWidget);
 
       // 4. Alerts tab starts empty
       await tester.tap(find.text('Alerts'));
@@ -272,10 +272,44 @@ void main() {
     controller.dispose();
   });
 
+  test('6-digit friend UID generation is always 6 digits and unique per email', () {
+    final uidA = FirebaseSyncService.deterministicSixDigitUid('alice@gmail.com');
+    final uidB = FirebaseSyncService.deterministicSixDigitUid('bob@gmail.com');
+    expect(RegExp(r'^\d{6}$').hasMatch(uidA), isTrue);
+    expect(RegExp(r'^\d{6}$').hasMatch(uidB), isTrue);
+    expect(uidA, isNot(uidB));
+  });
+
   testWidgets(
-    'ConnectionsScreen shows online vehicles with automatic 1-min traffic detection and no Ask buttons',
+    'ConnectionsScreen displays 6-digit UID, search result, friend request accept, and Friends List',
     (WidgetTester tester) async {
       final controller = VanetController(skipFirebaseInit: true);
+      controller.seedFriendForTest(
+        friend: const FriendProfile(
+          friendUid: '482917',
+          name: 'Hidden Name',
+          email: 'hidden@gmail.com',
+          emailKey: 'hidden_at_gmail_dot_com',
+        ),
+        incomingRequest: const FriendRequestRecord(
+          fromFriendUid: '739204',
+          toFriendUid: '111111',
+          fromName: 'Secret Sender',
+          fromEmail: 'sender@gmail.com',
+          toName: 'Me',
+          toEmail: 'me@gmail.com',
+          status: 'pending',
+        ),
+      );
+      controller.setSearchResultForTest(
+        const FriendProfile(
+          friendUid: '551234',
+          name: 'Found User',
+          email: 'found@gmail.com',
+          emailKey: 'found_at_gmail_dot_com',
+        ),
+      );
+
       await tester.pumpWidget(
         MaterialApp(
           home: ConnectionsScreen(
@@ -285,19 +319,23 @@ void main() {
           ),
         ),
       );
-      await controller.invitePeerByEmail(email: 'ram@gmail.com', name: 'Ram');
-      await controller.invitePeerByEmail(email: 'sam@gmail.com', name: 'Sam');
       await tester.pumpAndSettle();
 
-      expect(find.text('Online Vehicles (2)'), findsOneWidget);
-      expect(find.text('Vehicle 1'), findsOneWidget);
-      expect(find.text('Vehicle 2'), findsOneWidget);
-      expect(find.text('ram@gmail.com'), findsNothing);
-      expect(find.text('sam@gmail.com'), findsNothing);
-      expect(find.text('Ram'), findsNothing);
-      expect(find.text('Sam'), findsNothing);
-      expect(find.text('Ask Traffic or Not?'), findsNothing);
-      expect(find.text('Ask All (2)'), findsNothing);
+      expect(find.text('Your Unique Friend UID'), findsOneWidget);
+      expect(find.text('111111'), findsOneWidget);
+      expect(find.text('UID: 551234'), findsOneWidget);
+      expect(find.text('Add Friend'), findsOneWidget);
+      expect(find.text('UID: 739204'), findsOneWidget);
+      expect(find.text('Accept'), findsOneWidget);
+      expect(find.text('hidden@gmail.com'), findsNothing);
+      expect(find.text('Hidden Name'), findsNothing);
+      expect(find.text('sender@gmail.com'), findsNothing);
+
+      // Accept incoming request -> moves into Friends List (2)
+      await tester.tap(find.text('Accept'));
+      await tester.pumpAndSettle();
+      expect(controller.friends.length, 2);
+      expect(controller.incomingFriendRequests, isEmpty);
     },
   );
 

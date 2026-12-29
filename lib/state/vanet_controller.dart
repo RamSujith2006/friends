@@ -157,18 +157,30 @@ class VanetController extends ChangeNotifier {
   StreamSubscription<DatabaseEvent>? _reqSub;
   StreamSubscription<DatabaseEvent>? _respSub;
   StreamSubscription<DatabaseEvent>? _allLocSub;
+  StreamSubscription<DatabaseEvent>? _friendsSub;
+  StreamSubscription<DatabaseEvent>? _inFriendReqSub;
+  StreamSubscription<DatabaseEvent>? _outFriendReqSub;
   StreamSubscription<DatabaseEvent>? _msgSub;
   StreamSubscription<dynamic>? _gpsSub;
   StreamSubscription<User?>? _authSub;
   Timer? _bgHeartbeatTimer;
 
-  // User session (Gmail / Google)
+  // User session (Gmail / Google) + Unique 6-digit Friend UID
   bool _isCheckingSession = true;
   bool _isLoggedIn = false;
   String _uid = '';
+  String _myFriendUid = '';
   String _userName = '';
   String _userEmail = '';
   bool _locationSharingEnabled = true;
+
+  // Friends & UID Search State
+  List<FriendProfile> _friends = const [];
+  List<FriendRequestRecord> _incomingFriendRequests = const [];
+  List<FriendRequestRecord> _outgoingFriendRequests = const [];
+  FriendProfile? _searchedFriend;
+  bool _isSearchingFriendUid = false;
+  String? _friendSearchMessage;
 
   // Real Map & OpenStreetMap Road Data
   LatLng _mapCenter = const LatLng(13.0827, 80.2707);
@@ -289,9 +301,12 @@ class VanetController extends ChangeNotifier {
     _uid = user.uid;
     _userEmail = email;
     _userName = fallbackName;
-    _addLog('Restored session: $_userEmail');
+    _myFriendUid = FirebaseSyncService.deterministicSixDigitUid(email);
+    _addLog('Restored session: $_userEmail (UID $_myFriendUid)');
     _bindFirebaseListeners();
     _syncBackgroundRunner();
+
+    unawaited(_initSixDigitFriendUid(user.uid, email, fallbackName));
 
     unawaited(
       _firebaseSync.fetchUserProfile(user.uid).then((profile) {
@@ -305,6 +320,118 @@ class VanetController extends ChangeNotifier {
         }
       }),
     );
+  }
+
+  Future<void> _initSixDigitFriendUid(
+    String uid,
+    String email,
+    String name,
+  ) async {
+    final code = await _firebaseSync.ensureUniqueSixDigitUid(
+      uid: uid,
+      email: email,
+      name: name,
+    );
+    if (_uid != uid && uid.isNotEmpty) return;
+    _myFriendUid = code;
+    _bindFriendListeners();
+    _publishSelfLocation();
+    _rebuildOnlinePeers();
+    notifyListeners();
+  }
+
+  void _bindFriendListeners() {
+    _friendsSub?.cancel();
+    _inFriendReqSub?.cancel();
+    _outFriendReqSub?.cancel();
+
+    if (!_firebaseSync.firebaseReady || _myFriendUid.isEmpty) return;
+
+    _friendsSub = _firebaseSync.watchFriends(_myFriendUid)?.listen((event) {
+      final raw = event.snapshot.value;
+      final list = <FriendProfile>[];
+      if (raw is Map) {
+        raw.forEach((key, val) {
+          if (val is! Map) return;
+          final fUid = val['friendUid']?.toString() ?? key.toString();
+          final email = (val['email']?.toString() ?? '').trim().toLowerCase();
+          if (email.isEmpty) return;
+          list.add(
+            FriendProfile(
+              friendUid: fUid,
+              name: val['name']?.toString() ?? 'Vehicle',
+              email: email,
+              emailKey: val['emailKey']?.toString() ??
+                  FirebaseSyncService.emailKey(email),
+            ),
+          );
+        });
+      }
+      list.sort((a, b) => a.friendUid.compareTo(b.friendUid));
+      _friends = list;
+      _rebuildOnlinePeers();
+      notifyListeners();
+    });
+
+    _inFriendReqSub = _firebaseSync
+        .watchIncomingFriendRequests(_myFriendUid)
+        ?.listen((event) {
+      final raw = event.snapshot.value;
+      final list = <FriendRequestRecord>[];
+      if (raw is Map) {
+        raw.forEach((key, val) {
+          if (val is! Map) return;
+          if (val['status']?.toString() != 'pending') return;
+          list.add(
+            FriendRequestRecord(
+              fromFriendUid:
+                  val['fromFriendUid']?.toString() ?? key.toString(),
+              toFriendUid: val['toFriendUid']?.toString() ?? _myFriendUid,
+              fromName: val['fromName']?.toString() ?? 'User',
+              fromEmail: val['fromEmail']?.toString() ?? '',
+              toName: val['toName']?.toString() ?? _userName,
+              toEmail: val['toEmail']?.toString() ?? _userEmail,
+              status: 'pending',
+            ),
+          );
+        });
+      }
+      if (list.length > _incomingFriendRequests.length) {
+        _emitBackgroundNotification(
+          title: 'New Friend Request',
+          body: 'UID ${list.first.fromFriendUid} wants to share live location',
+          tag: 'friend-req-${list.first.fromFriendUid}',
+        );
+      }
+      _incomingFriendRequests = list;
+      notifyListeners();
+    });
+
+    _outFriendReqSub = _firebaseSync
+        .watchOutgoingFriendRequests(_myFriendUid)
+        ?.listen((event) {
+      final raw = event.snapshot.value;
+      final list = <FriendRequestRecord>[];
+      if (raw is Map) {
+        raw.forEach((key, val) {
+          if (val is! Map) return;
+          if (val['status']?.toString() != 'pending') return;
+          list.add(
+            FriendRequestRecord(
+              fromFriendUid: val['fromFriendUid']?.toString() ?? _myFriendUid,
+              toFriendUid: val['toFriendUid']?.toString() ?? key.toString(),
+              fromName: val['fromName']?.toString() ?? _userName,
+              fromEmail: val['fromEmail']?.toString() ?? _userEmail,
+              toName: val['toName']?.toString() ?? 'User',
+              toEmail: val['toEmail']?.toString() ?? '',
+              status: 'pending',
+            ),
+          );
+        });
+      }
+      _outgoingFriendRequests = list;
+      notifyListeners();
+    });
   }
 
   void _runPipelineInternal({
@@ -470,16 +597,19 @@ class VanetController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Keeps only genuinely ONLINE peers whose heartbeat is fresh (< 60s old).
+  /// Keeps only ONLINE ACCEPTED FRIENDS whose heartbeat is fresh (< 60s old).
   /// Assigns anonymous sequential labels (`Vehicle 1`, `Vehicle 2`, ...) for privacy.
   void _rebuildOnlinePeers() {
     if (_rawPeerLocations.isEmpty) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final myKey = FirebaseSyncService.emailKey(_userEmail);
+    final friendEmailKeys = _friends.map((f) => f.emailKey).toSet();
     final freshKeys = <String>[];
 
     _rawPeerLocations.forEach((normKey, val) {
       if (normKey == myKey) return;
+      // Show ONLY accepted friends on the live map!
+      if (!friendEmailKeys.contains(normKey)) return;
       final sharing = val['sharingEnabled'] == true;
       final isOnline = val['isOnline'] != false;
       final updatedAtMs = (val['updatedAt'] as num?)?.toInt() ?? 0;
@@ -489,7 +619,7 @@ class VanetController extends ChangeNotifier {
       final lng = (val['lng'] as num?)?.toDouble();
 
       if (!sharing || !isOnline || !isFresh || lat == null || lng == null) {
-        return; // Hide offline / stale devices completely!
+        return; // Hide offline / stale friends from the map!
       }
       freshKeys.add(normKey);
     });
@@ -502,6 +632,18 @@ class VanetController extends ChangeNotifier {
       final normKey = freshKeys[i];
       final val = _rawPeerLocations[normKey]!;
       final peerEmail = (val['email']?.toString() ?? '').trim().toLowerCase();
+      final peerFriendUid = val['friendUid']?.toString() ??
+          _friends
+              .firstWhere(
+                (f) => f.emailKey == normKey,
+                orElse: () => FriendProfile(
+                  friendUid: '',
+                  name: '',
+                  email: peerEmail,
+                  emailKey: normKey,
+                ),
+              )
+              .friendUid;
       final lat = (val['lat'] as num).toDouble();
       final lng = (val['lng'] as num).toDouble();
       final heading = (val['heading'] as num?)?.toDouble() ?? 0.0;
@@ -510,9 +652,10 @@ class VanetController extends ChangeNotifier {
 
       onlinePeers.add(
         ConnectionRecord(
-          id: 'AUTO-$normKey',
+          id: 'FRD-$normKey',
           peerName: anonLabel,
           peerEmail: peerEmail,
+          peerFriendUid: peerFriendUid,
           status: 'accepted',
           peerSharingEnabled: true,
           peerLocation: LatLng(lat, lng),
@@ -524,6 +667,16 @@ class VanetController extends ChangeNotifier {
 
     _connections = onlinePeers;
     _pruneAndRefreshPeerRoadRoutes();
+  }
+
+  /// Checks whether a friend (by emailKey) is currently online & sharing live GPS.
+  ConnectionRecord? onlineRecordForFriend(String friendEmailKey) {
+    for (final c in _connections) {
+      if (FirebaseSyncService.emailKey(c.peerEmail) == friendEmailKey) {
+        return c;
+      }
+    }
+    return null;
   }
 
   /// Fetches real OSRM driving routes from You -> each online peer vehicle
@@ -692,6 +845,15 @@ class VanetController extends ChangeNotifier {
   bool get isLoggedIn => _isLoggedIn;
   String get userName => _userName;
   String get userEmail => _userEmail;
+  String get myFriendUid => _myFriendUid;
+  List<FriendProfile> get friends => _friends;
+  List<FriendRequestRecord> get incomingFriendRequests =>
+      _incomingFriendRequests;
+  List<FriendRequestRecord> get outgoingFriendRequests =>
+      _outgoingFriendRequests;
+  FriendProfile? get searchedFriend => _searchedFriend;
+  bool get isSearchingFriendUid => _isSearchingFriendUid;
+  String? get friendSearchMessage => _friendSearchMessage;
   bool get locationSharingEnabled => _locationSharingEnabled;
   bool get useGoogleMaps => _useGoogleMaps;
   bool get trafficLayerEnabled => _trafficLayerEnabled;
@@ -789,6 +951,7 @@ class VanetController extends ChangeNotifier {
   int get totalPackets => _dataService.totalPackets;
   int get unreadAlertCount => _alerts.where((a) => !a.isRead).length;
   int get pendingIncomingCount =>
+      _incomingFriendRequests.length +
       _incomingTrafficRequests.where((r) => r.status == 'pending').length;
 
   void _addLog(String entry) {
@@ -829,11 +992,14 @@ class VanetController extends ChangeNotifier {
       _uid = res.uid ?? 'local_user';
       _userName = displayName;
       _userEmail = cleanEmail;
-      _addLog('Signed in: $_userName ($_userEmail)');
+      _myFriendUid = FirebaseSyncService.deterministicSixDigitUid(cleanEmail);
+      _addLog('Signed in: $_userName (UID $_myFriendUid)');
       _bindFirebaseListeners();
+      _bindFriendListeners();
       _runPipelineInternal();
       _syncBackgroundRunner();
       notifyListeners();
+      unawaited(_initSixDigitFriendUid(_uid, cleanEmail, displayName));
       if (!_hasResolvedRealLocation) {
         unawaited(refreshRealLocation());
       } else {
@@ -860,6 +1026,7 @@ class VanetController extends ChangeNotifier {
       sharingEnabled: _locationSharingEnabled && isOnline,
       isOnline: isOnline,
       inTraffic: false,
+      friendUid: _myFriendUid,
     );
   }
 
@@ -1068,10 +1235,19 @@ class VanetController extends ChangeNotifier {
     _reqSub?.cancel();
     _respSub?.cancel();
     _allLocSub?.cancel();
+    _friendsSub?.cancel();
+    _inFriendReqSub?.cancel();
+    _outFriendReqSub?.cancel();
     _msgSub?.cancel();
     _gpsSub?.cancel();
     _rawPeerLocations.clear();
     _connections = [];
+    _friends = const [];
+    _incomingFriendRequests = const [];
+    _outgoingFriendRequests = const [];
+    _searchedFriend = null;
+    _friendSearchMessage = null;
+    _myFriendUid = '';
     _alerts = [];
     _dismissedAlertIds.clear();
     _outgoingTrafficRequests.clear();
@@ -1803,6 +1979,154 @@ class VanetController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ==================== 6-Digit UID Friend System ====================
+
+  Future<void> searchFriendByUid(String rawUid) async {
+    final code = rawUid.replaceAll(RegExp(r'[^0-9]'), '').trim();
+    if (code.length != 6) {
+      _searchedFriend = null;
+      _friendSearchMessage = 'Enter a valid 6-digit UID (e.g. 482917).';
+      notifyListeners();
+      return;
+    }
+    if (code == _myFriendUid) {
+      _searchedFriend = null;
+      _friendSearchMessage = 'That is your own UID ($code).';
+      notifyListeners();
+      return;
+    }
+
+    _isSearchingFriendUid = true;
+    _friendSearchMessage = null;
+    _searchedFriend = null;
+    notifyListeners();
+
+    try {
+      final found = await _firebaseSync.searchUserByFriendUid(code);
+      if (found == null) {
+        _friendSearchMessage = 'No user found with UID $code.';
+      } else {
+        _searchedFriend = found;
+        _friendSearchMessage = null;
+      }
+    } finally {
+      _isSearchingFriendUid = false;
+      notifyListeners();
+    }
+  }
+
+  void clearFriendSearch() {
+    _searchedFriend = null;
+    _friendSearchMessage = null;
+    notifyListeners();
+  }
+
+  bool isAlreadyFriend(String friendUid) =>
+      _friends.any((f) => f.friendUid == friendUid);
+
+  bool hasOutgoingRequestTo(String friendUid) =>
+      _outgoingFriendRequests.any((r) => r.toFriendUid == friendUid);
+
+  Future<void> sendFriendRequestTo(FriendProfile target) async {
+    if (target.friendUid == _myFriendUid ||
+        isAlreadyFriend(target.friendUid) ||
+        hasOutgoingRequestTo(target.friendUid)) {
+      return;
+    }
+
+    final req = FriendRequestRecord(
+      fromFriendUid: _myFriendUid,
+      toFriendUid: target.friendUid,
+      fromName: _userName,
+      fromEmail: _userEmail,
+      toName: target.name,
+      toEmail: target.email,
+      status: 'pending',
+    );
+    _outgoingFriendRequests = [req, ..._outgoingFriendRequests];
+    _addLog('Sent friend request to UID ${target.friendUid}');
+    notifyListeners();
+
+    await _firebaseSync.sendFriendRequest(
+      myFriendUid: _myFriendUid,
+      myName: _userName,
+      myEmail: _userEmail,
+      target: target,
+    );
+  }
+
+  Future<void> respondToFriendRequest(
+    FriendRequestRecord request, {
+    required bool accept,
+  }) async {
+    _incomingFriendRequests = _incomingFriendRequests
+        .where((r) => r.fromFriendUid != request.fromFriendUid)
+        .toList();
+
+    if (accept && !isAlreadyFriend(request.fromFriendUid)) {
+      _friends = [
+        ..._friends,
+        FriendProfile(
+          friendUid: request.fromFriendUid,
+          name: request.fromName,
+          email: request.fromEmail,
+          emailKey: FirebaseSyncService.emailKey(request.fromEmail),
+        ),
+      ]..sort((a, b) => a.friendUid.compareTo(b.friendUid));
+      _rebuildOnlinePeers();
+    }
+    notifyListeners();
+
+    await _firebaseSync.respondToFriendRequest(
+      myFriendUid: _myFriendUid,
+      myName: _userName,
+      myEmail: _userEmail,
+      request: request,
+      accept: accept,
+    );
+  }
+
+  Future<void> cancelOutgoingFriendRequest(String targetFriendUid) async {
+    _outgoingFriendRequests = _outgoingFriendRequests
+        .where((r) => r.toFriendUid != targetFriendUid)
+        .toList();
+    notifyListeners();
+    await _firebaseSync.cancelOutgoingFriendRequest(
+      myFriendUid: _myFriendUid,
+      targetFriendUid: targetFriendUid,
+    );
+  }
+
+  Future<void> removeFriend(String peerFriendUid) async {
+    _friends = _friends.where((f) => f.friendUid != peerFriendUid).toList();
+    _rebuildOnlinePeers();
+    notifyListeners();
+    await _firebaseSync.removeFriend(
+      myFriendUid: _myFriendUid,
+      peerFriendUid: peerFriendUid,
+    );
+  }
+
+  @visibleForTesting
+  void seedFriendForTest({
+    required FriendProfile friend,
+    FriendRequestRecord? incomingRequest,
+  }) {
+    _myFriendUid = _myFriendUid.isEmpty ? '111111' : _myFriendUid;
+    _friends = [..._friends, friend];
+    if (incomingRequest != null) {
+      _incomingFriendRequests = [..._incomingFriendRequests, incomingRequest];
+    }
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void setSearchResultForTest(FriendProfile? profile) {
+    _searchedFriend = profile;
+    _friendSearchMessage = null;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _bgHeartbeatTimer?.cancel();
@@ -1813,6 +2137,9 @@ class VanetController extends ChangeNotifier {
     _reqSub?.cancel();
     _respSub?.cancel();
     _allLocSub?.cancel();
+    _friendsSub?.cancel();
+    _inFriendReqSub?.cancel();
+    _outFriendReqSub?.cancel();
     _msgSub?.cancel();
     _gpsSub?.cancel();
     super.dispose();

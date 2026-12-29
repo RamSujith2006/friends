@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/firebase_sync_service.dart';
 import '../state/vanet_controller.dart';
 import '../theme/vanet_theme.dart';
 
-class ConnectionsScreen extends StatelessWidget {
+class ConnectionsScreen extends StatefulWidget {
   const ConnectionsScreen({
     super.key,
     required this.controller,
@@ -18,37 +19,73 @@ class ConnectionsScreen extends StatelessWidget {
   final bool embedded;
 
   @override
+  State<ConnectionsScreen> createState() => _ConnectionsScreenState();
+}
+
+class _ConnectionsScreenState extends State<ConnectionsScreen> {
+  final TextEditingController _uidCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _uidCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copyUid(String uid) async {
+    if (uid.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: uid));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Copied your UID: $uid'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _runSearch() async {
+    FocusScope.of(context).unfocus();
+    await widget.controller.searchFriendByUid(_uidCtrl.text);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: controller,
+      animation: widget.controller,
       builder: (context, _) {
-        final c = controller;
-        final peers = c.connections;
+        final c = widget.controller;
+        final myUid = c.myFriendUid;
+        final friends = c.friends;
+        final incoming = c.incomingFriendRequests;
+        final outgoing = c.outgoingFriendRequests;
+        final searched = c.searchedFriend;
 
         final body = ListView(
           padding: const EdgeInsets.all(14),
           children: [
-            // Auto-Connected Live Mesh & 1-Minute Auto-Traffic Status Banner
+            // 1. Your Unique 6-Digit Friend UID Card
             Container(
               decoration: BoxDecoration(
-                color: VanetColors.softBlueBg,
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF0E3A75), Color(0xFF1363DF)],
+                ),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFBFDBFE)),
               ),
               padding: const EdgeInsets.all(14),
               child: Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 44,
+                    height: 44,
                     decoration: BoxDecoration(
-                      color: VanetColors.primaryBlue,
-                      borderRadius: BorderRadius.circular(10),
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(11),
                     ),
                     child: const Icon(
-                      Icons.wifi_tethering_rounded,
+                      Icons.badge_rounded,
                       color: Colors.white,
-                      size: 22,
+                      size: 24,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -57,33 +94,180 @@ class ConnectionsScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Privacy Mode: Anonymous Live Vehicles',
+                          'Your Unique Friend UID',
                           style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: VanetColors.navyBar,
+                            color: Color(0xFFDBEAFE),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 2),
-                        const Text(
-                          'Names & Gmail are hidden. Online cars appear as Vehicle 1, Vehicle 2, ... with live real road routes.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: VanetColors.textDark,
-                            height: 1.3,
+                        Text(
+                          myUid.isEmpty ? '------' : myUid,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 3.0,
+                            fontFamily: 'monospace',
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: myUid.isEmpty ? null : () => _copyUid(myUid),
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    label: const Text('Copy'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: VanetColors.navyBar,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                   ),
                 ],
               ),
             ),
 
+            const SizedBox(height: 12),
+
+            // 2. Search Friend by 6-Digit UID Card
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: VanetColors.border),
+              ),
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Add Friend by 6-Digit UID',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: VanetColors.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Share your 6-digit UID or search a friend\'s UID to send a friend request & share live location.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: VanetColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _uidCtrl,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(6),
+                          ],
+                          onSubmitted: (_) => _runSearch(),
+                          decoration: InputDecoration(
+                            hintText: 'Enter 6-digit UID (e.g. 482917)',
+                            labelText: 'Friend UID',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            suffixIcon: _uidCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close_rounded, size: 18),
+                                    onPressed: () {
+                                      _uidCtrl.clear();
+                                      c.clearFriendSearch();
+                                      setState(() {});
+                                    },
+                                  )
+                                : null,
+                            isDense: true,
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 48,
+                        child: ElevatedButton(
+                          onPressed: c.isSearchingFriendUid ? null : _runSearch,
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(86, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          child: c.isSearchingFriendUid
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text('Search'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (c.friendSearchMessage != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      c.friendSearchMessage!,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: VanetColors.warningOrange,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  if (searched != null) ...[
+                    const SizedBox(height: 10),
+                    _buildSearchResultCard(context, c, searched),
+                  ],
+                ],
+              ),
+            ),
+
+            // 3. Incoming Friend Requests
+            if (incoming.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                'Incoming Friend Requests (${incoming.length})',
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: VanetColors.textDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...incoming.map((req) => _buildIncomingCard(context, c, req)),
+            ],
+
+            // 4. Sent Friend Requests
+            if (outgoing.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                'Sent Requests (${outgoing.length})',
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: VanetColors.textDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...outgoing.map((req) => _buildOutgoingCard(c, req)),
+            ],
+
             const SizedBox(height: 14),
 
+            // 5. All Friends List
             Text(
-              'Online Vehicles (${peers.length})',
+              'Friends List (${friends.length})',
               style: const TextStyle(
                 fontSize: 14.5,
                 fontWeight: FontWeight.w700,
@@ -91,8 +275,7 @@ class ConnectionsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-
-            if (peers.isEmpty)
+            if (friends.isEmpty)
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -101,7 +284,7 @@ class ConnectionsScreen extends StatelessWidget {
                   border: Border.all(color: VanetColors.border),
                 ),
                 child: const Text(
-                  'No other vehicles are currently online. Only live online devices actively sharing GPS appear here and on your map — offline devices are hidden automatically.',
+                  'No friends added yet. Search your friend\'s 6-digit UID above and send a friend request. Once accepted, you can see each other\'s live location & real road route.',
                   style: TextStyle(
                     fontSize: 13,
                     color: VanetColors.textMuted,
@@ -111,13 +294,13 @@ class ConnectionsScreen extends StatelessWidget {
               )
             else
               ...List.generate(
-                peers.length,
-                (i) => _buildConnectedCard(context, c, peers[i], i + 1),
+                friends.length,
+                (i) => _buildFriendCard(context, c, friends[i], i + 1),
               ),
           ],
         );
 
-        if (embedded) {
+        if (widget.embedded) {
           return body;
         }
 
@@ -126,9 +309,9 @@ class ConnectionsScreen extends StatelessWidget {
             titleSpacing: 16,
             title: const Row(
               children: [
-                Icon(Icons.wifi_tethering_rounded, size: 22),
+                Icon(Icons.people_rounded, size: 22),
                 SizedBox(width: 10),
-                Text('Live Connected Vehicles'),
+                Text('Friends & Live Sharing'),
               ],
             ),
           ),
@@ -138,15 +321,233 @@ class ConnectionsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildConnectedCard(
+  Widget _buildSearchResultCard(
     BuildContext context,
     VanetController c,
-    ConnectionRecord peer,
+    FriendProfile found,
+  ) {
+    final isFriend = c.isAlreadyFriend(found.friendUid);
+    final isPending = c.hasOutgoingRequestTo(found.friendUid);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: VanetColors.highlightCardBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: VanetColors.softBlueBg,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: const Icon(
+              Icons.directions_car_filled_rounded,
+              color: VanetColors.primaryBlue,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'UID: ${found.friendUid}',
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: VanetColors.navyBar,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+                const Text(
+                  'Verified LiveTrack User',
+                  style: TextStyle(fontSize: 11.5, color: VanetColors.textMuted),
+                ),
+              ],
+            ),
+          ),
+          if (isFriend)
+            const Chip(
+              label: Text('Friends'),
+              backgroundColor: VanetColors.successGreenSoft,
+              labelStyle: TextStyle(
+                color: VanetColors.successGreen,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            )
+          else if (isPending)
+            const Chip(
+              label: Text('Requested'),
+              backgroundColor: VanetColors.softBlueBg,
+              labelStyle: TextStyle(
+                color: VanetColors.primaryBlue,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            )
+          else
+            FilledButton.icon(
+              onPressed: () async {
+                await c.sendFriendRequestTo(found);
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Friend request sent to UID ${found.friendUid}',
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+              label: const Text('Add Friend'),
+              style: FilledButton.styleFrom(
+                backgroundColor: VanetColors.primaryBlue,
+                minimumSize: const Size(0, 38),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIncomingCard(
+    BuildContext context,
+    VanetController c,
+    FriendRequestRecord req,
+  ) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: VanetColors.highlightCardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: VanetColors.softBlueBg,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: const Icon(
+              Icons.person_add_rounded,
+              color: VanetColors.primaryBlue,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'UID: ${req.fromFriendUid}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14.5,
+                    fontFamily: 'monospace',
+                    color: VanetColors.textDark,
+                  ),
+                ),
+                const Text(
+                  'Wants to connect & share location',
+                  style: TextStyle(fontSize: 12, color: VanetColors.textMuted),
+                ),
+              ],
+            ),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await c.respondToFriendRequest(req, accept: true);
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('UID ${req.fromFriendUid} added to Friends!'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: VanetColors.successGreen,
+              minimumSize: const Size(74, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            child: const Text('Accept'),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            icon: const Icon(Icons.close_rounded, color: VanetColors.alertRed),
+            tooltip: 'Decline',
+            onPressed: () => c.respondToFriendRequest(req, accept: false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOutgoingCard(VanetController c, FriendRequestRecord req) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: VanetColors.border),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.schedule_rounded, color: VanetColors.primaryBlue),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'UID: ${req.toFriendUid}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+                const Text(
+                  'Pending friend request',
+                  style: TextStyle(fontSize: 12, color: VanetColors.textMuted),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => c.cancelOutgoingFriendRequest(req.toFriendUid),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: VanetColors.alertRed),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFriendCard(
+    BuildContext context,
+    VanetController c,
+    FriendProfile friend,
     int vehicleNumber,
   ) {
-    final displayLabel = 'Vehicle $vehicleNumber';
-    final accent = VanetColors.successGreen;
-    final statusLabel = 'Online • ${peer.peerSpeedKmh} km/h';
+    final onlineRec = c.onlineRecordForFriend(friend.emailKey);
+    final isOnline = onlineRec != null;
+    final accent = isOnline ? VanetColors.successGreen : VanetColors.textMuted;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -154,11 +555,12 @@ class ConnectionsScreen extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: accent.withValues(alpha: 0.45),
-          width: 1.0,
+          color: isOnline
+              ? VanetColors.successGreen.withValues(alpha: 0.45)
+              : VanetColors.border,
         ),
       ),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(13),
       child: Row(
         children: [
           Container(
@@ -179,33 +581,28 @@ class ConnectionsScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  displayLabel,
+                  'Vehicle $vehicleNumber  •  UID: ${friend.friendUid}',
                   style: const TextStyle(
-                    fontSize: 15.5,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w700,
                     color: VanetColors.textDark,
                   ),
                 ),
-                const Text(
-                  'Anonymous Live GPS',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: VanetColors.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.14),
+                    color: accent.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    statusLabel,
+                    isOnline
+                        ? 'Online • ${onlineRec.peerSpeedKmh} km/h'
+                        : 'Offline',
                     style: TextStyle(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: accent,
                     ),
                   ),
@@ -213,29 +610,38 @@ class ConnectionsScreen extends StatelessWidget {
               ],
             ),
           ),
+          if (isOnline && onlineRec.peerLocation != null)
+            IconButton(
+              icon: const Icon(
+                Icons.directions_rounded,
+                color: VanetColors.successGreen,
+              ),
+              tooltip: 'Real road route',
+              onPressed: () {
+                c.routeToPeerByEmail(
+                  friend.email,
+                  label: 'Vehicle $vehicleNumber',
+                );
+                widget.onOpenMap();
+              },
+            ),
+          if (isOnline)
+            IconButton(
+              icon: const Icon(
+                Icons.map_outlined,
+                color: VanetColors.primaryBlue,
+              ),
+              tooltip: 'See on map',
+              onPressed: widget.onOpenMap,
+            ),
           IconButton(
             icon: const Icon(
-              Icons.directions_rounded,
-              color: VanetColors.successGreen,
+              Icons.person_remove_outlined,
+              color: VanetColors.alertRed,
+              size: 20,
             ),
-            tooltip: 'Real road route',
-            onPressed: peer.peerLocation != null
-                ? () {
-                    c.routeToPeerByEmail(
-                      peer.peerEmail,
-                      label: displayLabel,
-                    );
-                    onOpenMap();
-                  }
-                : null,
-          ),
-          IconButton(
-            icon: const Icon(
-              Icons.map_outlined,
-              color: VanetColors.primaryBlue,
-            ),
-            tooltip: 'See on map',
-            onPressed: onOpenMap,
+            tooltip: 'Remove friend',
+            onPressed: () => c.removeFriend(friend.friendUid),
           ),
         ],
       ),

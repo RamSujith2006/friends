@@ -286,7 +286,7 @@ class AlertDetailsScreen extends StatelessWidget {
               BottomNavigationBarItem(
                 icon: Icon(Icons.people_outline_rounded),
                 activeIcon: Icon(Icons.people_rounded),
-                label: 'Peers',
+                label: 'Friends',
               ),
               BottomNavigationBarItem(
                 icon: Icon(Icons.notifications_none_rounded),

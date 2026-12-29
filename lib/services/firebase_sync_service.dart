@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -6,10 +7,45 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+class FriendProfile {
+  final String friendUid; // 6-digit unique ID (e.g. '482917')
+  final String name;
+  final String email;
+  final String emailKey;
+
+  const FriendProfile({
+    required this.friendUid,
+    required this.name,
+    required this.email,
+    required this.emailKey,
+  });
+}
+
+class FriendRequestRecord {
+  final String fromFriendUid;
+  final String toFriendUid;
+  final String fromName;
+  final String fromEmail;
+  final String toName;
+  final String toEmail;
+  final String status; // 'pending' | 'accepted' | 'declined'
+
+  const FriendRequestRecord({
+    required this.fromFriendUid,
+    required this.toFriendUid,
+    required this.fromName,
+    required this.fromEmail,
+    required this.toName,
+    required this.toEmail,
+    required this.status,
+  });
+}
+
 class ConnectionRecord {
   final String id;
   final String peerName;
   final String peerEmail;
+  final String peerFriendUid;
   final String status; // 'pending_incoming', 'pending_outgoing', 'accepted'
   final bool peerSharingEnabled;
   final LatLng? peerLocation;
@@ -20,6 +56,7 @@ class ConnectionRecord {
     required this.id,
     required this.peerName,
     required this.peerEmail,
+    this.peerFriendUid = '',
     required this.status,
     this.peerSharingEnabled = false,
     this.peerLocation,
@@ -29,6 +66,7 @@ class ConnectionRecord {
 
   ConnectionRecord copyWith({
     String? peerName,
+    String? peerFriendUid,
     String? status,
     bool? peerSharingEnabled,
     LatLng? peerLocation,
@@ -40,6 +78,7 @@ class ConnectionRecord {
       id: id,
       peerName: peerName ?? this.peerName,
       peerEmail: peerEmail,
+      peerFriendUid: peerFriendUid ?? this.peerFriendUid,
       status: status ?? this.status,
       peerSharingEnabled: peerSharingEnabled ?? this.peerSharingEnabled,
       peerLocation:
@@ -338,6 +377,7 @@ class FirebaseSyncService {
     double? stationaryAnchorLat,
     double? stationaryAnchorLng,
     bool inTraffic = false,
+    String? friendUid,
   }) async {
     if (!_firebaseReady || _db == null || email.trim().isEmpty) return;
     final key = emailKey(email);
@@ -370,6 +410,7 @@ class FirebaseSyncService {
       'sharingEnabled': sharingEnabled,
       'isOnline': isOnline,
       'inTraffic': inTraffic,
+      'friendUid': ?friendUid,
       'stationarySinceMs': ?stationarySinceMs,
       'stationaryAnchorLat': ?stationaryAnchorLat,
       'stationaryAnchorLng': ?stationaryAnchorLng,
@@ -380,6 +421,217 @@ class FirebaseSyncService {
   Stream<DatabaseEvent>? watchPeerLocation(String peerEmail) {
     if (!_firebaseReady || _db == null) return null;
     return _db!.ref('locations/${emailKey(peerEmail)}').onValue;
+  }
+
+  /// Generates a stable 6-digit UID (100000–999999) from any string seed.
+  static String deterministicSixDigitUid(String seed) {
+    final clean = seed.trim().toLowerCase();
+    if (clean.isEmpty) return '100000';
+    var hash = 2166136261;
+    for (final code in clean.codeUnits) {
+      hash ^= code;
+      hash = (hash * 16777619) & 0x7fffffff;
+    }
+    final num6 = 100000 + (hash % 900000);
+    return num6.toString();
+  }
+
+  /// Ensures this user has a unique, persistent 6-digit friend UID registered
+  /// in Firebase RTDB (`users/$uid/friendUid` and `uid_directory/$code`).
+  Future<String> ensureUniqueSixDigitUid({
+    required String uid,
+    required String email,
+    required String name,
+  }) async {
+    final fallback = deterministicSixDigitUid(email.isNotEmpty ? email : uid);
+    if (!_firebaseReady || _db == null || uid.isEmpty) {
+      return fallback;
+    }
+
+    try {
+      final userRef = _db!.ref('users/$uid');
+      final existingSnap = await userRef.child('friendUid').get();
+      final existing = existingSnap.value?.toString().trim() ?? '';
+      if (RegExp(r'^\d{6}$').hasMatch(existing)) {
+        // Keep uid_directory in sync
+        await _db!.ref('uid_directory/$existing').set({
+          'friendUid': existing,
+          'uid': uid,
+          'name': name,
+          'email': email.trim().toLowerCase(),
+          'emailKey': emailKey(email),
+          'updatedAt': ServerValue.timestamp,
+        });
+        return existing;
+      }
+
+      final rng = math.Random.secure();
+      String chosen = fallback;
+      for (var attempt = 0; attempt < 8; attempt++) {
+        final candidate = attempt == 0
+            ? fallback
+            : (100000 + rng.nextInt(900000)).toString();
+        final dirSnap = await _db!.ref('uid_directory/$candidate').get();
+        if (!dirSnap.exists) {
+          chosen = candidate;
+          break;
+        }
+        final data = dirSnap.value;
+        if (data is Map &&
+            data['email']?.toString().toLowerCase() ==
+                email.trim().toLowerCase()) {
+          chosen = candidate;
+          break;
+        }
+      }
+
+      await userRef.update({'friendUid': chosen});
+      await _db!.ref('uid_directory/$chosen').set({
+        'friendUid': chosen,
+        'uid': uid,
+        'name': name,
+        'email': email.trim().toLowerCase(),
+        'emailKey': emailKey(email),
+        'updatedAt': ServerValue.timestamp,
+      });
+      return chosen;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  /// Looks up a user in the directory by their exact 6-digit friend UID.
+  Future<FriendProfile?> searchUserByFriendUid(String friendUid) async {
+    final code = friendUid.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) return null;
+    if (!_firebaseReady || _db == null) return null;
+
+    try {
+      final snap = await _db!.ref('uid_directory/$code').get();
+      if (snap.value is! Map) return null;
+      final map = Map<String, dynamic>.from(snap.value as Map);
+      final email = (map['email']?.toString() ?? '').trim().toLowerCase();
+      if (email.isEmpty) return null;
+      return FriendProfile(
+        friendUid: code,
+        name: (map['name']?.toString().trim().isNotEmpty ?? false)
+            ? map['name'].toString().trim()
+            : 'Vehicle $code',
+        email: email,
+        emailKey: map['emailKey']?.toString() ?? emailKey(email),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> sendFriendRequest({
+    required String myFriendUid,
+    required String myName,
+    required String myEmail,
+    required FriendProfile target,
+  }) async {
+    if (!_firebaseReady || _db == null) return;
+    final payload = {
+      'fromFriendUid': myFriendUid,
+      'toFriendUid': target.friendUid,
+      'fromName': myName,
+      'fromEmail': myEmail.trim().toLowerCase(),
+      'toName': target.name,
+      'toEmail': target.email.trim().toLowerCase(),
+      'status': 'pending',
+      'createdAt': ServerValue.timestamp,
+    };
+    await _db!
+        .ref('friend_requests/${target.friendUid}/$myFriendUid')
+        .set(payload);
+    await _db!
+        .ref('outgoing_friend_requests/$myFriendUid/${target.friendUid}')
+        .set(payload);
+  }
+
+  Future<void> respondToFriendRequest({
+    required String myFriendUid,
+    required String myName,
+    required String myEmail,
+    required FriendRequestRecord request,
+    required bool accept,
+  }) async {
+    if (!_firebaseReady || _db == null) return;
+    final senderUid = request.fromFriendUid;
+    final status = accept ? 'accepted' : 'declined';
+
+    await _db!
+        .ref('friend_requests/$myFriendUid/$senderUid')
+        .update({'status': status, 'respondedAt': ServerValue.timestamp});
+    await _db!
+        .ref('outgoing_friend_requests/$senderUid/$myFriendUid')
+        .update({'status': status});
+
+    if (accept) {
+      await _db!.ref('friends/$myFriendUid/$senderUid').set({
+        'friendUid': senderUid,
+        'name': request.fromName,
+        'email': request.fromEmail.trim().toLowerCase(),
+        'emailKey': emailKey(request.fromEmail),
+        'addedAt': ServerValue.timestamp,
+      });
+      await _db!.ref('friends/$senderUid/$myFriendUid').set({
+        'friendUid': myFriendUid,
+        'name': myName,
+        'email': myEmail.trim().toLowerCase(),
+        'emailKey': emailKey(myEmail),
+        'addedAt': ServerValue.timestamp,
+      });
+    } else {
+      await _db!.ref('friend_requests/$myFriendUid/$senderUid').remove();
+      await _db!.ref('outgoing_friend_requests/$senderUid/$myFriendUid').remove();
+    }
+  }
+
+  Future<void> cancelOutgoingFriendRequest({
+    required String myFriendUid,
+    required String targetFriendUid,
+  }) async {
+    if (!_firebaseReady || _db == null) return;
+    await _db!
+        .ref('friend_requests/$targetFriendUid/$myFriendUid')
+        .remove();
+    await _db!
+        .ref('outgoing_friend_requests/$myFriendUid/$targetFriendUid')
+        .remove();
+  }
+
+  Future<void> removeFriend({
+    required String myFriendUid,
+    required String peerFriendUid,
+  }) async {
+    if (!_firebaseReady || _db == null) return;
+    await _db!.ref('friends/$myFriendUid/$peerFriendUid').remove();
+    await _db!.ref('friends/$peerFriendUid/$myFriendUid').remove();
+    await _db!.ref('friend_requests/$myFriendUid/$peerFriendUid').remove();
+    await _db!.ref('friend_requests/$peerFriendUid/$myFriendUid').remove();
+    await _db!
+        .ref('outgoing_friend_requests/$myFriendUid/$peerFriendUid')
+        .remove();
+    await _db!
+        .ref('outgoing_friend_requests/$peerFriendUid/$myFriendUid')
+        .remove();
+  }
+
+  Stream<DatabaseEvent>? watchFriends(String myFriendUid) {
+    if (!_firebaseReady || _db == null || myFriendUid.isEmpty) return null;
+    return _db!.ref('friends/$myFriendUid').onValue;
+  }
+
+  Stream<DatabaseEvent>? watchIncomingFriendRequests(String myFriendUid) {
+    if (!_firebaseReady || _db == null || myFriendUid.isEmpty) return null;
+    return _db!.ref('friend_requests/$myFriendUid').onValue;
+  }
+
+  Stream<DatabaseEvent>? watchOutgoingFriendRequests(String myFriendUid) {
+    if (!_firebaseReady || _db == null || myFriendUid.isEmpty) return null;
+    return _db!.ref('outgoing_friend_requests/$myFriendUid').onValue;
   }
 
   /// Watches all active app users so everyone using the app is automatically connected.

@@ -182,7 +182,7 @@ class _VanetShellState extends State<VanetShell> with WidgetsBindingObserver {
                       label: Text('$pendingPeers'),
                       child: const Icon(Icons.people_rounded),
                     ),
-                    label: 'Peers',
+                    label: 'Friends',
                   ),
                   NavigationDestination(
                     icon: Badge(

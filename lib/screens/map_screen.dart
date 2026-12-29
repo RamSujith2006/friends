@@ -795,8 +795,8 @@ class _MapScreenState extends State<MapScreen> {
                     children: [
                       Text(
                         acceptedPeers.isEmpty
-                            ? 'No Other Vehicles Online'
-                            : '${acceptedPeers.length} Online Vehicle(s)',
+                            ? 'No Friends Online'
+                            : '${acceptedPeers.length} Online Friend(s)',
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
