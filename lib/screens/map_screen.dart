@@ -39,6 +39,7 @@ class _MapScreenState extends State<MapScreen> {
 
   void _onSearchChanged(String value) {
     _debounce?.cancel();
+    setState(() {});
     if (value.trim().length < 2) {
       widget.controller.clearSearchResults();
       return;
@@ -48,15 +49,25 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
+  void _triggerImmediateSearch(String value) {
+    _debounce?.cancel();
+    if (value.trim().length < 2) return;
+    widget.controller.searchDestinations(value);
+  }
+
   void _pickSuggestion(DestinationSuggestion item) {
+    _debounce?.cancel();
     _searchFocus.unfocus();
     _searchCtrl.text = item.label;
+    setState(() {});
     widget.controller.setDestination(item.location, label: item.label);
   }
 
   void _clearNavigation() {
+    _debounce?.cancel();
     _searchFocus.unfocus();
     _searchCtrl.clear();
+    setState(() {});
     widget.controller.clearDestination();
   }
 
@@ -305,20 +316,22 @@ class _MapScreenState extends State<MapScreen> {
                             ),
                             child: Row(
                               children: [
-                                const SizedBox(width: 12),
-                                const Icon(
-                                  Icons.search_rounded,
-                                  color: VanetColors.primaryBlue,
-                                  size: 20,
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.search_rounded,
+                                    color: VanetColors.primaryBlue,
+                                    size: 21,
+                                  ),
+                                  tooltip: 'Search place',
+                                  onPressed: () =>
+                                      _triggerImmediateSearch(_searchCtrl.text),
                                 ),
-                                const SizedBox(width: 8),
                                 Expanded(
                                   child: TextField(
                                     controller: _searchCtrl,
                                     focusNode: _searchFocus,
                                     onChanged: _onSearchChanged,
-                                    onSubmitted: (val) =>
-                                        c.searchDestinations(val),
+                                    onSubmitted: _triggerImmediateSearch,
                                     textInputAction: TextInputAction.search,
                                     decoration: const InputDecoration(
                                       hintText:
@@ -406,6 +419,47 @@ class _MapScreenState extends State<MapScreen> {
                                     onTap: () => _pickSuggestion(item),
                                   );
                                 },
+                              ),
+                            )
+                          else if (c.hasSearchedDestination &&
+                              !c.isSearchingDestination &&
+                              _searchCtrl.text.trim().length >= 2 &&
+                              c.searchResults.isEmpty)
+                            Container(
+                              margin: const EdgeInsets.only(top: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.14),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    color: VanetColors.textMuted,
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'No places found. Try another name or long-press the map.',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: VanetColors.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                         ],

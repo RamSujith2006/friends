@@ -99,7 +99,11 @@ class RoutingService {
   static const double trafficImpactRadiusMeters = 120.0;
   static const double penaltySecondsPerTrafficSpot = 240.0; // +4 min per jam
 
-  /// Searches real destinations/streets near [near] via OpenStreetMap Photon API.
+  /// Searches real destinations/streets near [near] with automatic fallback:
+  /// 1. Direct coordinates (`lat, lng`)
+  /// 2. OpenStreetMap Photon API
+  /// 3. OpenStreetMap Nominatim API
+  /// 4. ArcGIS World Geocoder (CORS-friendly & fast fallback)
   Future<List<DestinationSuggestion>> searchDestinations(
     String query, {
     LatLng? near,
@@ -107,6 +111,40 @@ class RoutingService {
     final clean = query.trim();
     if (clean.length < 2) return const [];
 
+    // 1. Direct "lat, lng" coordinate input
+    final coordMatch = RegExp(
+      r'^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$',
+    ).firstMatch(clean);
+    if (coordMatch != null) {
+      final lat = double.tryParse(coordMatch.group(1)!);
+      final lon = double.tryParse(coordMatch.group(2)!);
+      if (lat != null && lon != null && lat.abs() <= 90 && lon.abs() <= 180) {
+        return [
+          DestinationSuggestion(
+            label: 'Pinned Coordinates',
+            subtitle: '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}',
+            location: LatLng(lat, lon),
+          ),
+        ];
+      }
+    }
+
+    // 2. Photon (OSM)
+    final photonResults = await _searchPhoton(clean, near: near);
+    if (photonResults.isNotEmpty) return photonResults;
+
+    // 3. Nominatim (OSM) fallback
+    final nominatimResults = await _searchNominatim(clean, near: near);
+    if (nominatimResults.isNotEmpty) return nominatimResults;
+
+    // 4. ArcGIS World Geocoder fallback (works on Web CORS & mobile)
+    return _searchArcGis(clean, near: near);
+  }
+
+  Future<List<DestinationSuggestion>> _searchPhoton(
+    String clean, {
+    LatLng? near,
+  }) async {
     try {
       final params = <String, String>{
         'q': clean,
@@ -115,7 +153,9 @@ class RoutingService {
         if (near != null) 'lon': near.longitude.toStringAsFixed(5),
       };
       final uri = Uri.https('photon.komoot.io', '/api/', params);
-      final resp = await http.get(uri).timeout(const Duration(seconds: 7));
+      final resp = await http
+          .get(uri, headers: {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 6));
       if (resp.statusCode != 200 || resp.body.isEmpty) return const [];
 
       final json = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -153,6 +193,117 @@ class RoutingService {
             subtitle: parts.isEmpty
                 ? '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}'
                 : parts.join(', '),
+            location: LatLng(lat, lon),
+          ),
+        );
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<DestinationSuggestion>> _searchNominatim(
+    String clean, {
+    LatLng? near,
+  }) async {
+    try {
+      final params = <String, String>{
+        'q': clean,
+        'format': 'jsonv2',
+        'limit': '6',
+        'addressdetails': '1',
+        'accept-language': 'en',
+        if (near != null)
+          'viewbox':
+              '${(near.longitude - 1.5).toStringAsFixed(3)},${(near.latitude + 1.5).toStringAsFixed(3)},${(near.longitude + 1.5).toStringAsFixed(3)},${(near.latitude - 1.5).toStringAsFixed(3)}',
+      };
+      final uri = Uri.https('nominatim.openstreetmap.org', '/search', params);
+      final resp = await http
+          .get(uri, headers: {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200 || resp.body.isEmpty) return const [];
+
+      final list = jsonDecode(resp.body);
+      if (list is! List) return const [];
+
+      final out = <DestinationSuggestion>[];
+      for (final item in list) {
+        if (item is! Map) continue;
+        final lat = double.tryParse(item['lat']?.toString() ?? '');
+        final lon = double.tryParse(item['lon']?.toString() ?? '');
+        if (lat == null || lon == null) continue;
+        final display = item['display_name']?.toString().trim() ?? clean;
+        final parts = display.split(',').map((s) => s.trim()).toList();
+        final label = (item['name']?.toString().trim().isNotEmpty ?? false)
+            ? item['name'].toString().trim()
+            : parts.first;
+        final subtitle = parts.length > 1
+            ? parts.skip(1).take(3).join(', ')
+            : '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}';
+        out.add(
+          DestinationSuggestion(
+            label: label,
+            subtitle: subtitle,
+            location: LatLng(lat, lon),
+          ),
+        );
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<DestinationSuggestion>> _searchArcGis(
+    String clean, {
+    LatLng? near,
+  }) async {
+    try {
+      final params = <String, String>{
+        'SingleLine': clean,
+        'f': 'json',
+        'maxLocations': '6',
+        'outFields': 'PlaceName,ShortLabel,Place_addr',
+        if (near != null)
+          'location':
+              '${near.longitude.toStringAsFixed(5)},${near.latitude.toStringAsFixed(5)}',
+      };
+      final uri = Uri.https(
+        'geocode.arcgis.com',
+        '/arcgis/rest/services/World/GeocodeServer/findAddressCandidates',
+        params,
+      );
+      final resp = await http
+          .get(uri, headers: {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200 || resp.body.isEmpty) return const [];
+
+      final json = jsonDecode(resp.body) as Map<String, dynamic>;
+      final candidates = json['candidates'] as List<dynamic>?;
+      if (candidates == null) return const [];
+
+      final out = <DestinationSuggestion>[];
+      for (final c in candidates) {
+        if (c is! Map) continue;
+        final loc = c['location'] as Map<String, dynamic>?;
+        final lat = (loc?['y'] as num?)?.toDouble();
+        final lon = (loc?['x'] as num?)?.toDouble();
+        if (lat == null || lon == null) continue;
+        final addr = c['address']?.toString().trim() ?? clean;
+        final attrs = c['attributes'] as Map<String, dynamic>?;
+        final placeName = attrs?['PlaceName']?.toString().trim() ?? '';
+        final shortLabel = attrs?['ShortLabel']?.toString().trim() ?? '';
+        final label = placeName.isNotEmpty
+            ? placeName
+            : (shortLabel.isNotEmpty ? shortLabel : addr.split(',').first.trim());
+        final subtitle = addr == label
+            ? '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}'
+            : addr;
+        out.add(
+          DestinationSuggestion(
+            label: label,
+            subtitle: subtitle,
             location: LatLng(lat, lon),
           ),
         );

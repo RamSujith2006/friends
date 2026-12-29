@@ -118,6 +118,15 @@ class BackgroundRunnerService {
     }
   }
 
+  static Future<void> syncNativeMonitor({
+    required String dbUrl,
+    required String idToken,
+    required String emailKey,
+    required String friendUid,
+  }) async {}
+
+  static Future<void> stopNativeMonitor() async {}
+
   static void saveLocal(String key, String value) {
     try {
       _saveLocal(key.toJS, value.toJS);

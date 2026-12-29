@@ -308,6 +308,8 @@ class VanetController extends ChangeNotifier {
   LatLng? _destination;
   String _destinationLabel = '';
   bool _isSearchingDestination = false;
+  bool _hasSearchedDestination = false;
+  int _searchRequestSeq = 0;
   List<DestinationSuggestion> _searchResults = const [];
   bool _isCalculatingRoutes = false;
   String? _routeError;
@@ -399,6 +401,7 @@ class VanetController extends ChangeNotifier {
     _syncBackgroundRunner();
 
     unawaited(_ensureOutsideNotificationsEnabled());
+    unawaited(_syncNativeAndroidMonitor());
     unawaited(_restoreSharingPrefsRemote(user.uid));
     unawaited(_restoreAvatarIconRemote(user.uid));
     unawaited(_initSixDigitFriendUid(user.uid, email, fallbackName));
@@ -431,6 +434,7 @@ class VanetController extends ChangeNotifier {
     _myFriendUid = code;
     _bindFriendListeners();
     _publishSelfLocation();
+    unawaited(_syncNativeAndroidMonitor());
     _rebuildOnlinePeers();
     notifyListeners();
   }
@@ -657,6 +661,7 @@ class VanetController extends ChangeNotifier {
       );
       if (inBg && _backgroundMonitoringEnabled && _isMonitoring) {
         _performBackgroundTick();
+        unawaited(_syncNativeAndroidMonitor());
         if (_locationSharingEnabled && _gpsSub == null && _isLoggedIn) {
           unawaited(_startDeviceGpsStream());
         }
@@ -668,6 +673,7 @@ class VanetController extends ChangeNotifier {
         if (_gpsSub == null) {
           unawaited(_startDeviceGpsStream());
         }
+        unawaited(_syncNativeAndroidMonitor());
         _syncBackgroundRunner();
         unawaited(refreshRealLocation());
       }
@@ -692,6 +698,23 @@ class VanetController extends ChangeNotifier {
       unawaited(requestBackgroundNotificationPermission());
     }
     notifyListeners();
+  }
+
+  Future<void> _syncNativeAndroidMonitor() async {
+    if (_skipFirebaseInit ||
+        !_isLoggedIn ||
+        !_firebaseSync.firebaseReady ||
+        _userEmail.isEmpty ||
+        _myFriendUid.isEmpty) {
+      return;
+    }
+    final token = await _firebaseSync.getIdToken();
+    await BackgroundRunnerService.syncNativeMonitor(
+      dbUrl: FirebaseSyncService.databaseUrl,
+      idToken: token,
+      emailKey: FirebaseSyncService.emailKey(_userEmail),
+      friendUid: _myFriendUid,
+    );
   }
 
   Future<void> _ensureOutsideNotificationsEnabled() async {
@@ -1211,6 +1234,7 @@ class VanetController extends ChangeNotifier {
   LatLng? get destination => _destination;
   String get destinationLabel => _destinationLabel;
   bool get isSearchingDestination => _isSearchingDestination;
+  bool get hasSearchedDestination => _hasSearchedDestination;
   List<DestinationSuggestion> get searchResults => _searchResults;
   bool get isCalculatingRoutes => _isCalculatingRoutes;
   String? get routeError => _routeError;
@@ -1303,6 +1327,7 @@ class VanetController extends ChangeNotifier {
       _syncBackgroundRunner();
       notifyListeners();
       unawaited(_ensureOutsideNotificationsEnabled());
+      unawaited(_syncNativeAndroidMonitor());
       unawaited(_restoreSharingPrefsRemote(_uid));
       unawaited(_restoreAvatarIconRemote(_uid));
       unawaited(_initSixDigitFriendUid(_uid, cleanEmail, displayName));
@@ -1557,6 +1582,7 @@ class VanetController extends ChangeNotifier {
     _bgHeartbeatTimer?.cancel();
     _stationaryCheckTimer?.cancel();
     BackgroundRunnerService.stop();
+    unawaited(BackgroundRunnerService.stopNativeMonitor());
     unawaited(BackgroundRunnerService.releaseWakeLock());
     _wakeLockActive = false;
 
@@ -1648,6 +1674,7 @@ class VanetController extends ChangeNotifier {
     try {
       await _firebaseSync.ensureLocationPermission();
     } catch (_) {}
+    unawaited(_syncNativeAndroidMonitor());
     await _gpsSub?.cancel();
     _gpsSub = null;
     final stream = _firebaseSync.getDeviceGpsStream();
@@ -2185,29 +2212,40 @@ class VanetController extends ChangeNotifier {
 
   Future<void> searchDestinations(String query) async {
     final clean = query.trim();
+    final seq = ++_searchRequestSeq;
     if (clean.length < 2) {
       _searchResults = const [];
       _isSearchingDestination = false;
+      _hasSearchedDestination = false;
       notifyListeners();
       return;
     }
 
     _isSearchingDestination = true;
+    _hasSearchedDestination = false;
     notifyListeners();
     try {
       final near = _userGpsLocation ?? _mapCenter;
-      _searchResults = await _routingService.searchDestinations(
+      final results = await _routingService.searchDestinations(
         clean,
         near: near,
       );
+      if (seq != _searchRequestSeq) return; // Ignore stale search
+      _searchResults = results;
+      _hasSearchedDestination = true;
     } finally {
-      _isSearchingDestination = false;
-      notifyListeners();
+      if (seq == _searchRequestSeq) {
+        _isSearchingDestination = false;
+        notifyListeners();
+      }
     }
   }
 
   void clearSearchResults() {
+    _searchRequestSeq++;
     _searchResults = const [];
+    _isSearchingDestination = false;
+    _hasSearchedDestination = false;
     notifyListeners();
   }
 
@@ -2215,9 +2253,12 @@ class VanetController extends ChangeNotifier {
     LatLng target, {
     String label = 'Pinned Destination',
   }) async {
+    _searchRequestSeq++;
     _destination = target;
     _destinationLabel = label;
     _searchResults = const [];
+    _isSearchingDestination = false;
+    _hasSearchedDestination = false;
     _routeError = null;
     _lastRerouteReason = null;
     _showVehicleInspector = false;
@@ -2225,9 +2266,12 @@ class VanetController extends ChangeNotifier {
   }
 
   void clearDestination() {
+    _searchRequestSeq++;
     _destination = null;
     _destinationLabel = '';
     _searchResults = const [];
+    _isSearchingDestination = false;
+    _hasSearchedDestination = false;
     _routeOptions = const [];
     _selectedRouteIndex = 0;
     _routeError = null;
@@ -2587,6 +2631,7 @@ class VanetController extends ChangeNotifier {
     _bgHeartbeatTimer?.cancel();
     _stationaryCheckTimer?.cancel();
     BackgroundRunnerService.stop();
+    unawaited(BackgroundRunnerService.stopNativeMonitor());
     unawaited(BackgroundRunnerService.releaseWakeLock());
     _authSub?.cancel();
     _reqSub?.cancel();

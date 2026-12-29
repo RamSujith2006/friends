@@ -132,6 +132,16 @@ class FirebaseSyncService {
   static const String _databaseUrl =
       'https://vehicle-25ed0-default-rtdb.asia-southeast1.firebasedatabase.app';
 
+  static String get databaseUrl => _databaseUrl;
+
+  Future<String> getIdToken() async {
+    try {
+      return await _auth?.currentUser?.getIdToken() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   static const FirebaseOptions _webAndDefaultOptions = FirebaseOptions(
     apiKey: 'AIzaSyDJCjgrMKkqS1k4VT32JQNwFDrmD6PY2eY',
     appId: '1:794870210869:android:502e1dca03a6e562ecac7c',

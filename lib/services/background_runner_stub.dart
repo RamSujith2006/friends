@@ -54,6 +54,31 @@ class BackgroundRunnerService {
     }
   }
 
+  static Future<void> syncNativeMonitor({
+    required String dbUrl,
+    required String idToken,
+    required String emailKey,
+    required String friendUid,
+  }) async {
+    try {
+      await _notifChannel.invokeMethod<bool>(
+        'startBackgroundMonitor',
+        {
+          'dbUrl': dbUrl,
+          'idToken': idToken,
+          'emailKey': emailKey,
+          'friendUid': friendUid,
+        },
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> stopNativeMonitor() async {
+    try {
+      await _notifChannel.invokeMethod<bool>('stopBackgroundMonitor');
+    } catch (_) {}
+  }
+
   static void saveLocal(String key, String value) {}
   static String loadLocal(String key) => '';
   static void removeLocal(String key) {}
