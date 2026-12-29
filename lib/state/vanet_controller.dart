@@ -339,7 +339,7 @@ class VanetController extends ChangeNotifier {
   int _activeMessages = 0;
   late VanetPipelineSnapshot _pipeline;
 
-  static const int _onlineFreshnessMs = 60 * 1000; // 60 seconds
+  static const int _onlineFreshnessMs = 120 * 1000; // 2 minutes (background-safe)
   static const int autoTrafficSeconds = 60; // 1 minute stationary -> Traffic!
   static const double stationaryRadiusMeters = 30.0; // Within 30m = same spot!
   static const Distance _geoDistance = Distance();
@@ -398,6 +398,7 @@ class VanetController extends ChangeNotifier {
     _bindFirebaseListeners();
     _syncBackgroundRunner();
 
+    unawaited(_ensureOutsideNotificationsEnabled());
     unawaited(_restoreSharingPrefsRemote(user.uid));
     unawaited(_restoreAvatarIconRemote(user.uid));
     unawaited(_initSixDigitFriendUid(user.uid, email, fallbackName));
@@ -656,10 +657,16 @@ class VanetController extends ChangeNotifier {
       );
       if (inBg && _backgroundMonitoringEnabled && _isMonitoring) {
         _performBackgroundTick();
+        if (_locationSharingEnabled && _gpsSub == null && _isLoggedIn) {
+          unawaited(_startDeviceGpsStream());
+        }
       } else if (!inBg && _isLoggedIn) {
         // Never stop sharing when returning from outside — re-publish immediately!
         if (_locationSharingEnabled) {
           _publishSelfLocation();
+        }
+        if (_gpsSub == null) {
+          unawaited(_startDeviceGpsStream());
         }
         _syncBackgroundRunner();
         unawaited(refreshRealLocation());
@@ -683,6 +690,19 @@ class VanetController extends ChangeNotifier {
     _backgroundNotificationsEnabled = !_backgroundNotificationsEnabled;
     if (_backgroundNotificationsEnabled) {
       unawaited(requestBackgroundNotificationPermission());
+    }
+    notifyListeners();
+  }
+
+  Future<void> _ensureOutsideNotificationsEnabled() async {
+    if (_skipFirebaseInit) return;
+    final current =
+        await BackgroundRunnerService.refreshNotificationPermission();
+    _notificationPermission = current;
+    if (current != 'granted') {
+      final asked =
+          await BackgroundRunnerService.requestNotificationPermission();
+      _notificationPermission = asked;
     }
     notifyListeners();
   }
@@ -1282,6 +1302,7 @@ class VanetController extends ChangeNotifier {
       _runPipelineInternal();
       _syncBackgroundRunner();
       notifyListeners();
+      unawaited(_ensureOutsideNotificationsEnabled());
       unawaited(_restoreSharingPrefsRemote(_uid));
       unawaited(_restoreAvatarIconRemote(_uid));
       unawaited(_initSixDigitFriendUid(_uid, cleanEmail, displayName));
@@ -1396,33 +1417,9 @@ class VanetController extends ChangeNotifier {
       notifyListeners();
     });
 
-    // 2. Stream REAL device GPS continuously (foreground + background service!)
+    // 2. Stream REAL device GPS continuously (foreground + Android foreground service!)
     _publishSelfLocation();
-    _gpsSub = _firebaseSync.getDeviceGpsStream()?.listen((pos) {
-      final now = DateTime.now();
-      final speedKmh = (pos.speed * 3.6).clamp(0.0, 180.0);
-      final dtSec =
-          math.max(0.5, now.difference(_prevSpeedAt).inMilliseconds / 1000.0);
-      _accelerationMs2 = ((speedKmh - _prevSpeedKmh) / 3.6) / dtSec;
-      _brakeActivated = _accelerationMs2 <= -1.8;
-      if (_brakeActivated) {
-        _emergencyMessage = 'Hard braking detected';
-      } else if (_emergencyMessage == 'Hard braking detected') {
-        _emergencyMessage = 'None';
-      }
-      _prevSpeedKmh = speedKmh;
-      _prevSpeedAt = now;
-
-      _userGpsLocation = LatLng(pos.latitude, pos.longitude);
-      _userSpeedKmh = speedKmh.round();
-      _userHeadingRad = pos.heading * math.pi / 180.0;
-      _evaluateStationaryTraffic();
-      _checkOffRouteLiveReroute();
-      _pruneAndRefreshPeerRoadRoutes();
-      _runPipelineInternal();
-      _publishSelfLocation();
-      notifyListeners();
-    });
+    unawaited(_startDeviceGpsStream());
 
     // 5. Watch incoming "Traffic or not?" requests
     _reqSub = _firebaseSync.watchTrafficRequests(_userEmail)?.listen((event) {
@@ -1637,8 +1634,56 @@ class VanetController extends ChangeNotifier {
     _locationSharingEnabled = true;
     _persistSharingPrefs();
     _publishSelfLocation();
+    if (_gpsSub == null) {
+      unawaited(_startDeviceGpsStream());
+    }
     _addLog('Started live location sharing to all ${_friends.length} friend(s)');
     notifyListeners();
+  }
+
+  Future<void> _startDeviceGpsStream() async {
+    if (_skipFirebaseInit || !_isLoggedIn || !_firebaseSync.firebaseReady) {
+      return;
+    }
+    try {
+      await _firebaseSync.ensureLocationPermission();
+    } catch (_) {}
+    await _gpsSub?.cancel();
+    _gpsSub = null;
+    final stream = _firebaseSync.getDeviceGpsStream();
+    if (stream == null) return;
+    _gpsSub = stream.listen(
+      (pos) {
+        final now = DateTime.now();
+        final speedKmh = (pos.speed * 3.6).clamp(0.0, 180.0);
+        final dtSec =
+            math.max(0.5, now.difference(_prevSpeedAt).inMilliseconds / 1000.0);
+        _accelerationMs2 = ((speedKmh - _prevSpeedKmh) / 3.6) / dtSec;
+        _brakeActivated = _accelerationMs2 <= -1.8;
+        if (_brakeActivated) {
+          _emergencyMessage = 'Hard braking detected';
+        } else if (_emergencyMessage == 'Hard braking detected') {
+          _emergencyMessage = 'None';
+        }
+        _prevSpeedKmh = speedKmh;
+        _prevSpeedAt = now;
+
+        _userGpsLocation = LatLng(pos.latitude, pos.longitude);
+        _userSpeedKmh = speedKmh.round();
+        _userHeadingRad = pos.heading * math.pi / 180.0;
+        _evaluateStationaryTraffic();
+        _checkOffRouteLiveReroute();
+        _pruneAndRefreshPeerRoadRoutes();
+        _runPipelineInternal();
+        _publishSelfLocation();
+        notifyListeners();
+      },
+      onError: (_) {
+        // Don't leave a dead subscription; allow retry on next resume/start
+        _gpsSub = null;
+      },
+      cancelOnError: false,
+    );
   }
 
   void stopLocationSharing() {
@@ -1677,6 +1722,9 @@ class VanetController extends ChangeNotifier {
         _shareWithAllFriends || _sharedFriendUids.isNotEmpty;
     _persistSharingPrefs();
     _publishSelfLocation();
+    if (_locationSharingEnabled && _gpsSub == null) {
+      unawaited(_startDeviceGpsStream());
+    }
     notifyListeners();
   }
 

@@ -919,12 +919,12 @@ class FirebaseSyncService {
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         settings = AndroidSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 5,
+          distanceFilter: 0,
           intervalDuration: const Duration(seconds: 5),
           foregroundNotificationConfig: const ForegroundNotificationConfig(
             notificationTitle: 'Friends Live Sharing Active',
             notificationText:
-                'Monitoring real road GPS & V2V security in the background',
+                'Live location sharing active in background',
             enableWakeLock: true,
             setOngoing: true,
           ),
@@ -932,7 +932,7 @@ class FirebaseSyncService {
       } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
         settings = AppleSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 5,
+          distanceFilter: 0,
           allowBackgroundLocationUpdates: true,
           showBackgroundLocationIndicator: true,
           pauseLocationUpdatesAutomatically: false,
@@ -940,7 +940,7 @@ class FirebaseSyncService {
       } else {
         settings = const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 5,
+          distanceFilter: 0,
         );
       }
 

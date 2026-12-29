@@ -79,7 +79,6 @@ class _MapScreenState extends State<MapScreen> {
     return AnimatedBuilder(
       animation: c,
       builder: (context, _) {
-        final alert = c.activeAlert;
         final vehicle = c.selectedVehicle;
         final unread = c.unreadAlertCount;
         final peerCount = c.vehicles.length - 1;
@@ -88,7 +87,7 @@ class _MapScreenState extends State<MapScreen> {
             c.destination != null || c.isCalculatingRoutes || c.routeError != null;
         final controlsOffset = hasRouteSheet
             ? 250.0
-            : ((c.showVehicleInspector || alert != null) ? 200.0 : 114.0);
+            : (c.showVehicleInspector ? 200.0 : 114.0);
 
         return Scaffold(
           appBar: AppBar(
@@ -413,7 +412,7 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                     ),
 
-                    // Bottom Sheet: Route Navigation / Vehicle Inspector / Alert / Ready
+                    // Bottom Sheet: Route Navigation / Vehicle Inspector / Sharing Option
                     Positioned(
                       left: 0,
                       right: 0,
@@ -422,9 +421,7 @@ class _MapScreenState extends State<MapScreen> {
                           ? _buildNavigationSheet(context, c, selectedRoute)
                           : (c.showVehicleInspector
                               ? _buildVehicleInspectorSheet(context, vehicle)
-                              : (alert != null
-                                  ? _buildAlertSheet(context, alert)
-                                  : _buildOnlineSummarySheet(context, c))),
+                              : _buildOnlineSummarySheet(context, c)),
                     ),
                   ],
                 ),
@@ -846,117 +843,6 @@ class _MapScreenState extends State<MapScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildAlertSheet(BuildContext context, VanetAlertItem alert) {
-    final isResolved = alert.severity == VanetAlertSeverity.resolved;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.14),
-            blurRadius: 12,
-            offset: const Offset(0, -3),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _handleBar(),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: (isResolved
-                          ? VanetColors.successGreen
-                          : VanetColors.warningOrange)
-                      .withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  isResolved
-                      ? Icons.check_circle_rounded
-                      : Icons.warning_rounded,
-                  color: isResolved
-                      ? VanetColors.successGreen
-                      : VanetColors.warningOrange,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      alert.title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: VanetColors.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      alert.subtitle,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: VanetColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const Icon(
-                Icons.location_on_outlined,
-                size: 16,
-                color: VanetColors.primaryBlue,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  alert.location,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: VanetColors.textDark,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              Text(
-                alert.relativeTime,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: VanetColors.textMuted,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton(
-            onPressed: () => _openAlertDetails(context),
-            child: const Text('View alert'),
-          ),
-        ],
       ),
     );
   }

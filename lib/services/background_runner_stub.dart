@@ -5,7 +5,7 @@ class BackgroundRunnerService {
 
   static const MethodChannel _notifChannel =
       MethodChannel('vanet_livetrack/notifications');
-  static String _cachedPermission = 'granted';
+  static String _cachedPermission = 'default';
 
   static void start({int intervalMs = 10000, void Function()? onTick}) {}
   static void stop() {}
@@ -14,13 +14,22 @@ class BackgroundRunnerService {
   static bool get isDocumentHidden => false;
   static String get notificationPermission => _cachedPermission;
 
+  static Future<String> refreshNotificationPermission() async {
+    try {
+      final res = await _notifChannel.invokeMethod<String>('getPermission');
+      _cachedPermission = res ?? 'default';
+    } catch (_) {
+      _cachedPermission = 'default';
+    }
+    return _cachedPermission;
+  }
+
   static Future<String> requestNotificationPermission() async {
     try {
       final res = await _notifChannel.invokeMethod<String>('requestPermission');
-      _cachedPermission = res ?? 'granted';
+      _cachedPermission = res ?? 'default';
     } catch (_) {
-      // Non-Android / unit test fallback
-      _cachedPermission = 'granted';
+      _cachedPermission = 'default';
     }
     return _cachedPermission;
   }

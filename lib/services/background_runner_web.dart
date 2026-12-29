@@ -87,6 +87,9 @@ class BackgroundRunnerService {
     }
   }
 
+  static Future<String> refreshNotificationPermission() async =>
+      notificationPermission;
+
   static Future<String> requestNotificationPermission() async {
     try {
       final p = _requestNotificationPermission();
