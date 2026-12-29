@@ -225,6 +225,38 @@ class FirebaseSyncService {
     return null;
   }
 
+  /// Persists the user's explicit Start/Stop/per-friend sharing choice in Firebase
+  /// so it survives page refreshes, app restarts, and going outside/returning.
+  Future<void> saveSharingPreference({
+    required String uid,
+    required bool sharingEnabled,
+    required bool shareToAll,
+    required List<String> sharedToUids,
+  }) async {
+    if (!_firebaseReady || _db == null || uid.isEmpty) return;
+    try {
+      await _db!.ref('users/$uid/sharingPrefs').set({
+        'sharingEnabled': sharingEnabled,
+        'shareToAll': shareToAll,
+        'sharedToUids': {
+          for (final id in sharedToUids) id: true,
+        },
+        'updatedAt': ServerValue.timestamp,
+      });
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> fetchSharingPreference(String uid) async {
+    if (!_firebaseReady || _db == null || uid.isEmpty) return null;
+    try {
+      final snap = await _db!.ref('users/$uid/sharingPrefs').get();
+      if (snap.value is Map) {
+        return Map<String, dynamic>.from(snap.value as Map);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<({bool success, String? uid, String message})> signInOrRegister({
     required String email,
     required String password,
@@ -386,13 +418,11 @@ class FirebaseSyncService {
     final ref = _db!.ref('locations/$key');
 
     if (isOnline && sharingEnabled) {
-      // Automatically mark this device offline on Firebase server if connection drops / tab closes
+      // Mark only isOnline=false on abrupt disconnect — keep sharingEnabled intact
+      // so refreshing or briefly leaving the app never turns off the user's Start choice!
       try {
         await ref.onDisconnect().update({
           'isOnline': false,
-          'sharingEnabled': false,
-          'shareToAll': false,
-          'inTraffic': false,
           'updatedAt': ServerValue.timestamp,
         });
       } catch (_) {}

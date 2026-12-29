@@ -220,6 +220,26 @@
           return false;
         }
       };
+
+      window.vanetSaveLocal = function (key, value) {
+        try {
+          window.localStorage.setItem(key, value);
+        } catch (_) {}
+      };
+
+      window.vanetLoadLocal = function (key) {
+        try {
+          return window.localStorage.getItem(key) || '';
+        } catch (_) {
+          return '';
+        }
+      };
+
+      window.vanetRemoveLocal = function (key) {
+        try {
+          window.localStorage.removeItem(key);
+        } catch (_) {}
+      };
     })();
   </script>
 </head>

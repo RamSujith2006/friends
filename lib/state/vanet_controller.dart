@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:firebase_database/firebase_database.dart';
@@ -175,6 +176,7 @@ class VanetController extends ChangeNotifier {
   bool _locationSharingEnabled = false; // Global flag (true if sharing to all or >=1 friend)
   bool _shareWithAllFriends = false;
   final Set<String> _sharedFriendUids = {};
+  int _sharingPrefsVersion = 0;
 
   // Friends & UID Search State
   List<FriendProfile> _friends = const [];
@@ -304,10 +306,12 @@ class VanetController extends ChangeNotifier {
     _userEmail = email;
     _userName = fallbackName;
     _myFriendUid = FirebaseSyncService.deterministicSixDigitUid(email);
+    _restoreSharingPrefsLocal(email);
     _addLog('Restored session: $_userEmail (UID $_myFriendUid)');
     _bindFirebaseListeners();
     _syncBackgroundRunner();
 
+    unawaited(_restoreSharingPrefsRemote(user.uid));
     unawaited(_initSixDigitFriendUid(user.uid, email, fallbackName));
 
     unawaited(
@@ -475,6 +479,82 @@ class VanetController extends ChangeNotifier {
 
   // ==================== Background Execution ====================
 
+  String _sharingStorageKey(String email) =>
+      'vanet_sharing_${FirebaseSyncService.emailKey(email)}';
+
+  void _persistSharingPrefs() {
+    if (_userEmail.isEmpty) return;
+    final payload = jsonEncode({
+      'sharingEnabled': _locationSharingEnabled,
+      'shareToAll': _shareWithAllFriends,
+      'sharedToUids': _sharedFriendUids.toList(),
+    });
+    BackgroundRunnerService.saveLocal(_sharingStorageKey(_userEmail), payload);
+    if (_uid.isNotEmpty) {
+      unawaited(
+        _firebaseSync.saveSharingPreference(
+          uid: _uid,
+          sharingEnabled: _locationSharingEnabled,
+          shareToAll: _shareWithAllFriends,
+          sharedToUids: _sharedFriendUids.toList(),
+        ),
+      );
+    }
+  }
+
+  void _restoreSharingPrefsLocal(String email) {
+    if (email.isEmpty) return;
+    final raw = BackgroundRunnerService.loadLocal(_sharingStorageKey(email));
+    if (raw.isEmpty) return;
+    try {
+      final map = jsonDecode(raw);
+      if (map is! Map) return;
+      _locationSharingEnabled = map['sharingEnabled'] == true;
+      _shareWithAllFriends = map['shareToAll'] == true;
+      _sharedFriendUids.clear();
+      final uids = map['sharedToUids'];
+      if (uids is List) {
+        for (final id in uids) {
+          final s = id.toString().trim();
+          if (s.isNotEmpty) _sharedFriendUids.add(s);
+        }
+      }
+      if (_shareWithAllFriends || _sharedFriendUids.isNotEmpty) {
+        _locationSharingEnabled = true;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _restoreSharingPrefsRemote(String uid) async {
+    if (uid.isEmpty || !_firebaseSync.firebaseReady) return;
+    final versionAtStart = _sharingPrefsVersion;
+    final prefs = await _firebaseSync.fetchSharingPreference(uid);
+    if (prefs == null ||
+        _uid != uid ||
+        _sharingPrefsVersion != versionAtStart) {
+      return;
+    }
+    final enabled = prefs['sharingEnabled'] == true;
+    final toAll = prefs['shareToAll'] == true;
+    final uids = <String>[];
+    final rawMap = prefs['sharedToUids'];
+    if (rawMap is Map) {
+      rawMap.forEach((k, v) {
+        if (v == true) uids.add(k.toString());
+      });
+    }
+    _locationSharingEnabled = enabled || toAll || uids.isNotEmpty;
+    _shareWithAllFriends = toAll;
+    _sharedFriendUids
+      ..clear()
+      ..addAll(uids);
+    _persistSharingPrefs();
+    if (_locationSharingEnabled) {
+      _publishSelfLocation();
+    }
+    notifyListeners();
+  }
+
   void onAppLifecycleChanged(AppLifecycleState state) {
     final inBg = state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
@@ -483,11 +563,18 @@ class VanetController extends ChangeNotifier {
       _isAppInBackground = inBg;
       _addLog(
         inBg
-            ? 'App moved to background — keeping GPS & VANET monitoring active'
-            : 'App returned to foreground',
+            ? 'App moved to background — keeping GPS & sharing active'
+            : 'App returned to foreground — resuming live GPS sharing',
       );
       if (inBg && _backgroundMonitoringEnabled && _isMonitoring) {
         _performBackgroundTick();
+      } else if (!inBg && _isLoggedIn) {
+        // Never stop sharing when returning from outside — re-publish immediately!
+        if (_locationSharingEnabled) {
+          _publishSelfLocation();
+        }
+        _syncBackgroundRunner();
+        unawaited(refreshRealLocation());
       }
       notifyListeners();
     }
@@ -1037,12 +1124,14 @@ class VanetController extends ChangeNotifier {
       _userName = displayName;
       _userEmail = cleanEmail;
       _myFriendUid = FirebaseSyncService.deterministicSixDigitUid(cleanEmail);
+      _restoreSharingPrefsLocal(cleanEmail);
       _addLog('Signed in: $_userName (UID $_myFriendUid)');
       _bindFirebaseListeners();
       _bindFriendListeners();
       _runPipelineInternal();
       _syncBackgroundRunner();
       notifyListeners();
+      unawaited(_restoreSharingPrefsRemote(_uid));
       unawaited(_initSixDigitFriendUid(_uid, cleanEmail, displayName));
       if (!_hasResolvedRealLocation) {
         unawaited(refreshRealLocation());
@@ -1275,7 +1364,23 @@ class VanetController extends ChangeNotifier {
     unawaited(BackgroundRunnerService.releaseWakeLock());
     _wakeLockActive = false;
 
+    _sharingPrefsVersion++;
+    if (_userEmail.isNotEmpty) {
+      BackgroundRunnerService.removeLocal(_sharingStorageKey(_userEmail));
+    }
+    _shareWithAllFriends = false;
+    _sharedFriendUids.clear();
     _locationSharingEnabled = false;
+    if (_uid.isNotEmpty) {
+      unawaited(
+        _firebaseSync.saveSharingPreference(
+          uid: _uid,
+          sharingEnabled: false,
+          shareToAll: false,
+          sharedToUids: const [],
+        ),
+      );
+    }
     _publishSelfLocation(isOnline: false);
     await _firebaseSync.signOut();
     _reqSub?.cancel();
@@ -1317,29 +1422,30 @@ class VanetController extends ChangeNotifier {
     _userName = '';
     _userEmail = '';
     _uid = '';
-    _shareWithAllFriends = false;
-    _sharedFriendUids.clear();
-    _locationSharingEnabled = false;
     _isLoggedIn = false;
     notifyListeners();
   }
 
   bool get locationSharingEnabled => _locationSharingEnabled;
   void startLocationSharing() {
+    _sharingPrefsVersion++;
     _shareWithAllFriends = true;
     _sharedFriendUids
       ..clear()
       ..addAll(_friends.map((f) => f.friendUid));
     _locationSharingEnabled = true;
+    _persistSharingPrefs();
     _publishSelfLocation();
     _addLog('Started live location sharing to all ${_friends.length} friend(s)');
     notifyListeners();
   }
 
   void stopLocationSharing() {
+    _sharingPrefsVersion++;
     _shareWithAllFriends = false;
     _sharedFriendUids.clear();
     _locationSharingEnabled = false;
+    _persistSharingPrefs();
     _publishSelfLocation();
     _addLog('Stopped live location sharing — hidden from all friends');
     notifyListeners();
@@ -1347,6 +1453,7 @@ class VanetController extends ChangeNotifier {
 
   void toggleFriendLocationSharing(String friendUid) {
     if (friendUid.isEmpty) return;
+    _sharingPrefsVersion++;
     if (_shareWithAllFriends) {
       // Transition from sharing-to-all -> sharing to everyone EXCEPT this friend
       _shareWithAllFriends = false;
@@ -1367,6 +1474,7 @@ class VanetController extends ChangeNotifier {
     }
     _locationSharingEnabled =
         _shareWithAllFriends || _sharedFriendUids.isNotEmpty;
+    _persistSharingPrefs();
     _publishSelfLocation();
     notifyListeners();
   }
@@ -2190,10 +2298,12 @@ class VanetController extends ChangeNotifier {
   }
 
   Future<void> removeFriend(String peerFriendUid) async {
+    _sharingPrefsVersion++;
     _sharedFriendUids.remove(peerFriendUid);
     _friends = _friends.where((f) => f.friendUid != peerFriendUid).toList();
     _locationSharingEnabled =
         _shareWithAllFriends || _sharedFriendUids.isNotEmpty;
+    _persistSharingPrefs();
     _publishSelfLocation();
     _rebuildOnlinePeers();
     notifyListeners();

@@ -28,6 +28,15 @@ external JSPromise<JSBoolean>? _showBackgroundNotification(
   JSString tag,
 );
 
+@JS('vanetSaveLocal')
+external void _saveLocal(JSString key, JSString value);
+
+@JS('vanetLoadLocal')
+external JSString? _loadLocal(JSString key);
+
+@JS('vanetRemoveLocal')
+external void _removeLocal(JSString key);
+
 class BackgroundRunnerService {
   BackgroundRunnerService._();
 
@@ -104,5 +113,25 @@ class BackgroundRunnerService {
     } catch (_) {
       return false;
     }
+  }
+
+  static void saveLocal(String key, String value) {
+    try {
+      _saveLocal(key.toJS, value.toJS);
+    } catch (_) {}
+  }
+
+  static String loadLocal(String key) {
+    try {
+      return _loadLocal(key.toJS)?.toDart ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static void removeLocal(String key) {
+    try {
+      _removeLocal(key.toJS);
+    } catch (_) {}
   }
 }

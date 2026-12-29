@@ -14,4 +14,8 @@ class BackgroundRunnerService {
     String? tag,
   }) async =>
       false;
+
+  static void saveLocal(String key, String value) {}
+  static String loadLocal(String key) => '';
+  static void removeLocal(String key) {}
 }
