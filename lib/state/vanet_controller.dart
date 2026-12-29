@@ -172,7 +172,7 @@ class VanetController extends ChangeNotifier {
   String _myFriendUid = '';
   String _userName = '';
   String _userEmail = '';
-  bool _locationSharingEnabled = true;
+  bool _locationSharingEnabled = false; // OFF by default — only visible when user presses Start!
 
   // Friends & UID Search State
   List<FriendProfile> _friends = const [];
@@ -1271,20 +1271,33 @@ class VanetController extends ChangeNotifier {
     _userName = '';
     _userEmail = '';
     _uid = '';
-    _locationSharingEnabled = true;
+    _locationSharingEnabled = false;
     _isLoggedIn = false;
     notifyListeners();
   }
 
-  void toggleLocationSharing() {
-    _locationSharingEnabled = !_locationSharingEnabled;
+  void startLocationSharing() {
+    if (_locationSharingEnabled) return;
+    _locationSharingEnabled = true;
     _publishSelfLocation();
-    _addLog(
-      _locationSharingEnabled
-          ? 'Live GPS sharing enabled'
-          : 'Live GPS sharing paused',
-    );
+    _addLog('Started live location sharing to all ${_friends.length} friend(s)');
     notifyListeners();
+  }
+
+  void stopLocationSharing() {
+    if (!_locationSharingEnabled) return;
+    _locationSharingEnabled = false;
+    _publishSelfLocation();
+    _addLog('Stopped live location sharing — hidden from all friends');
+    notifyListeners();
+  }
+
+  void toggleLocationSharing() {
+    if (_locationSharingEnabled) {
+      stopLocationSharing();
+    } else {
+      startLocationSharing();
+    }
   }
 
   void toggleMapEngine() {

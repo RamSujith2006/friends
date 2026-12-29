@@ -107,15 +107,30 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
       await tester.pumpAndSettle();
 
-      // 2. Map shows BG LIVE & online friends sheet
+      // 2. Map shows BG LIVE & sharing stopped by default (Start button ready!)
       expect(find.text('BG LIVE'), findsOneWidget);
-      expect(find.text('No Friends Online'), findsOneWidget);
+      expect(find.text('No Friends Sharing Now'), findsOneWidget);
+      expect(find.text('Start'), findsOneWidget);
 
-      // 3. Navigate directly to Friends tab -> 6-digit UID, search, friend list
+      // 3. Navigate directly to Friends tab -> 6-digit UID, Start/Stop sharing, search, friend list
       await tester.tap(find.text('Friends'));
       await tester.pumpAndSettle();
       expect(find.text('Friends & Live Sharing'), findsOneWidget);
       expect(find.text('Your Unique Friend UID'), findsOneWidget);
+      expect(find.text('Location Sharing Stopped'), findsOneWidget);
+      expect(find.text('Start Sharing'), findsOneWidget);
+      expect(find.text('Stop Sharing'), findsOneWidget);
+
+      // Tap Start Sharing -> broadcasts live to all friends
+      await tester.tap(find.text('Start Sharing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sharing Live to All Friends'), findsOneWidget);
+
+      // Tap Stop Sharing -> hides location from all friends
+      await tester.tap(find.text('Stop Sharing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Location Sharing Stopped'), findsOneWidget);
+
       expect(find.text('Add Friend by 6-Digit UID'), findsOneWidget);
       expect(find.text('Friends List (0)'), findsOneWidget);
 
@@ -324,7 +339,17 @@ void main() {
       expect(find.text('Your Unique Friend UID'), findsOneWidget);
       expect(find.text('111111'), findsOneWidget);
       expect(find.text('UID: 551234'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Add Friend'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('Add Friend'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('UID: 739204'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('UID: 739204'), findsOneWidget);
       expect(find.text('Accept'), findsOneWidget);
       expect(find.text('hidden@gmail.com'), findsNothing);
@@ -332,6 +357,8 @@ void main() {
       expect(find.text('sender@gmail.com'), findsNothing);
 
       // Accept incoming request -> moves into Friends List (2)
+      await tester.ensureVisible(find.text('Accept'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Accept'));
       await tester.pumpAndSettle();
       expect(controller.friends.length, 2);

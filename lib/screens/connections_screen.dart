@@ -132,7 +132,121 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
             const SizedBox(height: 12),
 
-            // 2. Search Friend by 6-Digit UID Card
+            // 2. Start / Stop Live Location Sharing to ALL Friends at once
+            Container(
+              decoration: BoxDecoration(
+                color: c.locationSharingEnabled
+                    ? const Color(0xFFECFDF5)
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: c.locationSharingEnabled
+                      ? VanetColors.successGreen
+                      : VanetColors.border,
+                  width: c.locationSharingEnabled ? 1.5 : 1.0,
+                ),
+              ),
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: (c.locationSharingEnabled
+                                  ? VanetColors.successGreen
+                                  : VanetColors.textMuted)
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          c.locationSharingEnabled
+                              ? Icons.share_location_rounded
+                              : Icons.location_off_rounded,
+                          color: c.locationSharingEnabled
+                              ? VanetColors.successGreen
+                              : VanetColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              c.locationSharingEnabled
+                                  ? 'Sharing Live to All Friends'
+                                  : 'Location Sharing Stopped',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: c.locationSharingEnabled
+                                    ? VanetColors.successGreen
+                                    : VanetColors.textDark,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              c.locationSharingEnabled
+                                  ? 'All ${friends.length} friend(s) can see your live location right now.'
+                                  : 'Your location is hidden. Tap Start to share with all friends at once.',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: VanetColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: c.locationSharingEnabled
+                              ? null
+                              : c.startLocationSharing,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                          label: const Text('Start Sharing'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: VanetColors.successGreen,
+                            minimumSize: const Size(0, 42),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: c.locationSharingEnabled
+                              ? c.stopLocationSharing
+                              : null,
+                          icon: const Icon(Icons.stop_rounded, size: 20),
+                          label: const Text('Stop Sharing'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: VanetColors.alertRed,
+                            side: BorderSide(
+                              color: c.locationSharingEnabled
+                                  ? VanetColors.alertRed
+                                  : VanetColors.border,
+                            ),
+                            minimumSize: const Size(0, 42),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // 3. Search Friend by 6-Digit UID Card
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -598,8 +712,8 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                   ),
                   child: Text(
                     isOnline
-                        ? 'Online • ${onlineRec.peerSpeedKmh} km/h'
-                        : 'Offline',
+                        ? 'Sharing Live • ${onlineRec.peerSpeedKmh} km/h'
+                        : 'Not sharing',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,

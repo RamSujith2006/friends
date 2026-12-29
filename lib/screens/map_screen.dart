@@ -215,8 +215,8 @@ class _MapScreenState extends State<MapScreen> {
                             const SizedBox(width: 4),
                             Text(
                               c.satelliteView
-                                  ? 'Satellite • ${peerCount == 0 ? "Only You" : "$peerCount online"}'
-                                  : 'Street • ${peerCount == 0 ? "Only You" : "$peerCount online"}',
+                                  ? 'Satellite • ${peerCount == 0 ? "Only You" : "$peerCount sharing"}'
+                                  : 'Street • ${peerCount == 0 ? "Only You" : "$peerCount sharing"}',
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
@@ -795,8 +795,8 @@ class _MapScreenState extends State<MapScreen> {
                     children: [
                       Text(
                         acceptedPeers.isEmpty
-                            ? 'No Friends Online'
-                            : '${acceptedPeers.length} Online Friend(s)',
+                            ? 'No Friends Sharing Now'
+                            : '${acceptedPeers.length} Friend(s) Sharing Live',
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -804,21 +804,41 @@ class _MapScreenState extends State<MapScreen> {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      const Text(
-                        'Search above or long-press map for fastest route & ETA',
+                      Text(
+                        c.locationSharingEnabled
+                            ? 'You are sharing live to all friends'
+                            : 'Sharing stopped • Tap Start to share',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
-                          color: VanetColors.textMuted,
+                          color: c.locationSharingEnabled
+                              ? VanetColors.successGreen
+                              : VanetColors.textMuted,
+                          fontWeight: c.locationSharingEnabled
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: VanetColors.textMuted,
+                FilledButton.icon(
+                  onPressed: c.toggleLocationSharing,
+                  icon: Icon(
+                    c.locationSharingEnabled
+                        ? Icons.stop_rounded
+                        : Icons.play_arrow_rounded,
+                    size: 16,
+                  ),
+                  label: Text(c.locationSharingEnabled ? 'Stop' : 'Start'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.locationSharingEnabled
+                        ? VanetColors.alertRed
+                        : VanetColors.successGreen,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
                 ),
               ],
             ),
