@@ -896,7 +896,7 @@ class FirebaseSyncService {
           distanceFilter: 5,
           intervalDuration: const Duration(seconds: 5),
           foregroundNotificationConfig: const ForegroundNotificationConfig(
-            notificationTitle: 'VANET LiveTrack Active',
+            notificationTitle: 'Friends Live Sharing Active',
             notificationText:
                 'Monitoring real road GPS & V2V security in the background',
             enableWakeLock: true,

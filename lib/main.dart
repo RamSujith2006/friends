@@ -34,7 +34,7 @@ class _VanetAppState extends State<VanetApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'VANET LiveTrack',
+      title: 'Friends Live Sharing',
       debugShowCheckedModeBanner: false,
       theme: VanetTheme.lightTheme,
       home: VanetShell(controller: _controller),

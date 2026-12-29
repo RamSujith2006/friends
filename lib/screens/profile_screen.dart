@@ -5,9 +5,14 @@ import '../state/vanet_controller.dart';
 import '../theme/vanet_theme.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.controller});
+  const ProfileScreen({
+    super.key,
+    required this.controller,
+    this.showWebDownloadCardsForTest,
+  });
 
   final VanetController controller;
+  final bool? showWebDownloadCardsForTest;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -129,7 +134,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Download VANET LiveTrack',
+                                  'Download Friends Live Sharing',
                                   style: TextStyle(
                                     fontSize: 16.5,
                                     fontWeight: FontWeight.w800,
@@ -376,7 +381,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Install VANET LiveTrack on your phone or desktop',
+                      'Download the Friends Live Sharing Android APK',
                       style: TextStyle(
                         fontSize: 12,
                         color: VanetColors.textMuted,
@@ -636,115 +641,108 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                     const SizedBox(height: 12),
 
-                    // Background Execution Requirement Card (Browser vs Android APK)
-                    _buildCard(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(
-                                AppDownloadService.isWeb
-                                    ? Icons.info_outline_rounded
-                                    : Icons.battery_saver_rounded,
-                                color: AppDownloadService.isWeb
-                                    ? VanetColors.warningOrange
-                                    : VanetColors.successGreen,
-                                size: 22,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      AppDownloadService.isWeb
-                                          ? 'Running Outside the App Requires APK'
-                                          : 'Keep Running Outside the App',
-                                      style: const TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: VanetColors.textDark,
-                                      ),
+                    // Web-only: Browser limitation notice + Download App button (hidden in APK!)
+                    if (widget.showWebDownloadCardsForTest ??
+                        AppDownloadService.isWeb) ...[
+                      _buildCard(
+                        padding: const EdgeInsets.all(14),
+                        child: const Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.info_outline_rounded,
+                              color: VanetColors.warningOrange,
+                              size: 22,
+                            ),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Running Outside the App Requires APK',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: VanetColors.textDark,
                                     ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      AppDownloadService.isWeb
-                                          ? 'Browsers (Chrome/Safari) freeze web tabs when you press Home or lock your phone. Install the native Android APK below so the foreground GPS service keeps running 24/7.'
-                                          : 'In Android App Settings, set Location → "Allow all the time" and Battery → "Unrestricted" so the foreground service stays alive when you exit the app.',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: VanetColors.textMuted,
-                                        height: 1.35,
-                                      ),
+                                  ),
+                                  SizedBox(height: 3),
+                                  Text(
+                                    'Browsers (Chrome/Safari) freeze web tabs when you press Home or lock your phone. Install the native Android APK below so the foreground GPS service keeps running 24/7.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: VanetColors.textMuted,
+                                      height: 1.35,
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          if (!AppDownloadService.isWeb) ...[
-                            const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              onPressed: () => c.openDeviceAppSettings(),
-                              icon: const Icon(Icons.settings_applications_rounded, size: 18),
-                              label: const Text('Open Location & Battery Settings'),
                             ),
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Download App Card (Phone & Desktop)
-                    _buildDownloadAppCard(context),
-
-                    const SizedBox(height: 12),
-
-                    // Background & Architecture Info Card
-                    _buildCard(
-                      padding: const EdgeInsets.all(14),
-                      child: const Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.shield_rounded,
-                            color: VanetColors.navyBar,
-                            size: 22,
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
+                      const SizedBox(height: 12),
+                      _buildDownloadAppCard(context),
+                      const SizedBox(height: 12),
+                    ] else ...[
+                      _buildCard(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  'Real-Road VANET Security',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: VanetColors.textDark,
-                                  ),
+                                Icon(
+                                  Icons.battery_saver_rounded,
+                                  color: VanetColors.successGreen,
+                                  size: 22,
                                 ),
-                                SizedBox(height: 3),
-                                Text(
-                                  'Uses live OpenStreetMap road data, runs in the background via Android Foreground Service / iOS Background Location / Web Worker, and secures V2V messages using SHA-256 + HSOA with Hybrid FrodoKEM-AEGIS-256X (High Threat) and ASCON-AEAD 128 (Low Threat).',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: VanetColors.textMuted,
-                                    height: 1.35,
+                                SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Keep Running Outside the App',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: VanetColors.textDark,
+                                        ),
+                                      ),
+                                      SizedBox(height: 3),
+                                      Text(
+                                        'In Android App Settings, set Location → "Allow all the time" and Battery → "Unrestricted" so the foreground service stays alive when you exit the app.',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: VanetColors.textMuted,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: () => c.openDeviceAppSettings(),
+                              icon: const Icon(
+                                Icons.settings_applications_rounded,
+                                size: 18,
+                              ),
+                              label: const Text(
+                                'Open Location & Battery Settings',
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 12),
+                    ],
 
                     // Action Buttons Row (Rotate Keys + Log Out)
                     Row(

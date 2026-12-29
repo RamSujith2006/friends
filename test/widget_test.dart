@@ -88,7 +88,7 @@ void main() {
       await tester.pump();
 
       // 1. Login screen shows real-road, background, and SHA-256 + HSOA highlights
-      expect(find.text('VANET LiveTrack'), findsOneWidget);
+      expect(find.text('Friends Live Sharing'), findsOneWidget);
       expect(find.text('Real OSM Roads'), findsOneWidget);
       expect(find.text('Background Active'), findsOneWidget);
       expect(find.text('SHA-256 + HSOA'), findsOneWidget);
@@ -134,24 +134,19 @@ void main() {
       expect(find.text('Add Friend by 6-Digit UID'), findsOneWidget);
       expect(find.text('Friends List (0)'), findsOneWidget);
 
-      // 4. Alerts tab starts empty
+      // 4. Alerts tab starts empty (no filter chips)
       await tester.tap(find.text('Alerts'));
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
-      expect(find.text('No real-time alerts yet'), findsOneWidget);
+      expect(find.text('No notifications yet'), findsOneWidget);
+      expect(find.text('Warnings'), findsNothing);
+      expect(find.text('Resolved'), findsNothing);
 
-      // 5. Settings tab shows background toggle & security architecture card
+      // 5. Settings tab shows background toggle & Log Out button (no security info card)
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expect(find.text('Run Monitoring in Background'), findsOneWidget);
-
-      final infoTitle = find.text('Real-Road VANET Security');
-      await tester.scrollUntilVisible(
-        infoTitle,
-        250,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(infoTitle, findsOneWidget);
+      expect(find.text('Real-Road VANET Security'), findsNothing);
 
       final logoutButton = find.widgetWithText(OutlinedButton, 'Log Out');
       await tester.scrollUntilVisible(
@@ -167,7 +162,7 @@ void main() {
 
       await tester.tap(find.widgetWithText(ElevatedButton, 'Log Out'));
       await tester.pumpAndSettle();
-      expect(find.text('VANET LiveTrack'), findsOneWidget);
+      expect(find.text('Friends Live Sharing'), findsOneWidget);
     },
   );
 
@@ -387,12 +382,30 @@ void main() {
   );
 
   testWidgets(
-    'Settings Download App button opens phone and desktop download options',
+    'Settings Download App button shows on web only and opens Android APK dialog',
     (WidgetTester tester) async {
       final controller = VanetController(skipFirebaseInit: true);
+
+      // APK mode: hides both web-only cards
       await tester.pumpWidget(
         MaterialApp(
-          home: ProfileScreen(controller: controller),
+          home: ProfileScreen(
+            controller: controller,
+            showWebDownloadCardsForTest: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Running Outside the App Requires APK'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Download App'), findsNothing);
+
+      // Web mode: shows both cards & opens APK-only dialog
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ProfileScreen(
+            controller: controller,
+            showWebDownloadCardsForTest: true,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -403,12 +416,13 @@ void main() {
         250,
         scrollable: find.byType(Scrollable).last,
       );
+      expect(find.text('Running Outside the App Requires APK'), findsOneWidget);
       expect(downloadButton, findsOneWidget);
 
       await tester.tap(downloadButton);
       await tester.pumpAndSettle();
 
-      expect(find.text('Download VANET LiveTrack'), findsOneWidget);
+      expect(find.text('Download Friends Live Sharing'), findsOneWidget);
       expect(find.text('Android APK'), findsOneWidget);
       expect(find.text('Download Android APK'), findsOneWidget);
       expect(find.text('Install on Phone'), findsNothing);
@@ -449,14 +463,16 @@ void main() {
 
       expect(controller.alerts.length, 2);
       expect(find.text('Traffic Alert Confirmed'), findsNWidgets(2));
+      expect(find.text('Warnings'), findsNothing);
+      expect(find.text('Resolved'), findsNothing);
       expect(find.text('Clear all'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Delete alert').first);
+      await tester.tap(find.byTooltip('Delete notification').first);
       await tester.pumpAndSettle();
 
       expect(controller.alerts.length, 1);
       expect(find.text('Traffic Alert Confirmed'), findsOneWidget);
-      expect(find.text('Alert deleted'), findsOneWidget);
+      expect(find.text('Notification deleted'), findsOneWidget);
 
       await tester.tap(find.text('Clear all'));
       await tester.pumpAndSettle();
@@ -464,7 +480,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.alerts, isEmpty);
-      expect(find.text('No real-time alerts yet'), findsOneWidget);
+      expect(find.text('No notifications yet'), findsOneWidget);
     },
   );
 }

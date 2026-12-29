@@ -89,7 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 14),
               const Text(
-                'VANET LiveTrack',
+                'Friends Live Sharing',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 26,
@@ -99,7 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Real-Road V2V Monitoring & Adaptive Security',
+                'Stay connected & share live location with friends',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13.5,

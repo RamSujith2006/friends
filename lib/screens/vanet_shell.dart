@@ -64,7 +64,7 @@ class _VanetShellState extends State<VanetShell> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    'VANET LiveTrack',
+                    'Friends Live Sharing',
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,

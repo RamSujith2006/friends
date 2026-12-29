@@ -1,11 +1,11 @@
 {
-    "name": "VANET LiveTrack",
-    "short_name": "LiveTrack",
+    "name": "Friends Live Sharing",
+    "short_name": "Friends",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0A3984",
     "theme_color": "#1456C6",
-    "description": "Real-Road VANET Monitoring with Background GPS & Adaptive Security",
+    "description": "Stay connected and share live GPS locations with friends",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

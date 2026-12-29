@@ -23,13 +23,13 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="VANET LiveTrack">
+  <meta name="apple-mobile-web-app-title" content="Friends Live Sharing">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>VANET LiveTrack</title>
+  <title>Friends Live Sharing</title>
   <link rel="manifest" href="manifest.json">
   <script>
     (function () {
@@ -209,12 +209,12 @@
             try {
               var reg = await navigator.serviceWorker.ready;
               if (reg && reg.showNotification) {
-                await reg.showNotification(title || 'VANET LiveTrack', opts);
+                await reg.showNotification(title || 'Friends Live Sharing', opts);
                 return true;
               }
             } catch (_) {}
           }
-          new Notification(title || 'VANET LiveTrack', opts);
+          new Notification(title || 'Friends Live Sharing', opts);
           return true;
         } catch (_) {
           return false;

@@ -107,7 +107,7 @@ class _MapScreenState extends State<MapScreen> {
                 const SizedBox(width: 8),
                 const Flexible(
                   child: Text(
-                    'VANET LiveTrack',
+                    'Friends Live Sharing',
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
                   ),

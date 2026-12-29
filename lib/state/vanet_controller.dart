@@ -266,6 +266,7 @@ class VanetController extends ChangeNotifier {
   final List<TrafficCheckRequest> _incomingTrafficRequests = [];
   List<VanetAlertItem> _alerts = [];
   final Set<String> _dismissedAlertIds = {};
+  final Set<String> _notifiedSharingFriendKeys = {};
   final List<String> _logs = [];
 
   Future<void> _initFirebaseAndLocation() async {
@@ -789,7 +790,63 @@ class VanetController extends ChangeNotifier {
     }
 
     _connections = onlinePeers;
+    _notifyNewlySharingFriends(freshKeys, onlinePeers);
     _pruneAndRefreshPeerRoadRoutes();
+  }
+
+  /// Creates an inside-app notification AND fires an outside-app OS/browser
+  /// notification whenever a friend starts sharing their live location with you.
+  void _notifyNewlySharingFriends(
+    List<String> activeKeys,
+    List<ConnectionRecord> onlinePeers,
+  ) {
+    final activeSet = activeKeys.toSet();
+    // Reset notification latch when a friend stops sharing or goes offline
+    _notifiedSharingFriendKeys.removeWhere((k) => !activeSet.contains(k));
+
+    for (var i = 0; i < activeKeys.length; i++) {
+      final normKey = activeKeys[i];
+      if (_notifiedSharingFriendKeys.contains(normKey)) continue;
+      _notifiedSharingFriendKeys.add(normKey);
+
+      final peer = onlinePeers[i];
+      final peerLabel = peer.peerName.trim().isNotEmpty
+          ? peer.peerName.trim()
+          : 'Friend';
+      final uidLabel =
+          peer.peerFriendUid.isNotEmpty ? 'UID: ${peer.peerFriendUid}' : '';
+      final alertId = 'SHR-$normKey-${DateTime.now().millisecondsSinceEpoch}';
+      if (_dismissedAlertIds.contains(alertId)) continue;
+
+      final title = '$peerLabel started sharing location';
+      final body = uidLabel.isNotEmpty
+          ? '$uidLabel is now sharing live location with you.'
+          : 'Your friend is now sharing live location with you.';
+
+      final item = VanetAlertItem(
+        id: alertId,
+        title: title,
+        subtitle: 'Tap to view live location on map',
+        bannerTitle: title,
+        location: uidLabel.isNotEmpty
+            ? '$uidLabel • Live Friend GPS'
+            : 'Live Friend GPS',
+        createdAt: DateTime.now(),
+        vehicleId: peer.peerFriendUid.isNotEmpty ? peer.peerFriendUid : peer.id,
+        detailMessage: body,
+        pinLatLng: peer.peerLocation ?? _mapCenter,
+        severity: VanetAlertSeverity.resolved,
+        showMapPreview: false,
+        isRead: false,
+      );
+      _alerts = [item, ..._alerts];
+      _addLog('Notification: $title');
+      _emitBackgroundNotification(
+        title: title,
+        body: body,
+        tag: 'share-$normKey',
+      );
+    }
   }
 
   /// Checks whether a friend (by emailKey) is currently online & sharing live GPS.
@@ -1401,6 +1458,7 @@ class VanetController extends ChangeNotifier {
     _myFriendUid = '';
     _alerts = [];
     _dismissedAlertIds.clear();
+    _notifiedSharingFriendKeys.clear();
     _outgoingTrafficRequests.clear();
     _incomingTrafficRequests.clear();
     _selectedVehicleIndex = 0;
