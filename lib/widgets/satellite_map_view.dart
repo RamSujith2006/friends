@@ -15,6 +15,7 @@ class SatelliteMapView extends StatefulWidget {
     this.alertPin,
     this.destinationPin,
     this.routes = const [],
+    this.peerRoadRoutes = const [],
     this.selectedRouteIndex = 0,
     this.primaryRoute = const [],
     this.secondaryRoute = const [],
@@ -46,6 +47,7 @@ class SatelliteMapView extends StatefulWidget {
   final LatLng? alertPin;
   final LatLng? destinationPin;
   final List<RouteOption> routes;
+  final List<RouteOption> peerRoadRoutes;
   final int selectedRouteIndex;
   final List<LatLng> primaryRoute;
   final List<LatLng> secondaryRoute;
@@ -173,11 +175,6 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
       return _buildGoogleMap();
     }
 
-    final selectedPos = widget.vehicles.isNotEmpty &&
-            widget.selectedVehicleIndex < widget.vehicles.length
-        ? widget.vehicles[widget.selectedVehicleIndex].position
-        : widget.center;
-
     return Stack(
       children: [
         FlutterMap(
@@ -253,24 +250,27 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                 ],
               ),
 
-            // Keep only subtle V2V link lines when multiple online vehicles are present
-            if (widget.showV2VLinks && widget.vehicles.length > 1)
+            // Real road-snapped routes from You -> online peer vehicles
+            // (replaces straight crow-flies dotted lines across buildings!)
+            if (widget.routes.isEmpty && widget.peerRoadRoutes.isNotEmpty)
               PolylineLayer(
-                polylines: List.generate(widget.vehicles.length, (i) {
-                  if (i == widget.selectedVehicleIndex) {
-                    return Polyline(points: const [], strokeWidth: 0);
-                  }
-                  final v = widget.vehicles[i];
-                  return Polyline(
-                    points: [selectedPos, v.position],
-                    color: (v.isInTraffic
+                polylines: [
+                  for (final pr in widget.peerRoadRoutes)
+                    if (pr.points.length >= 2) ...[
+                      Polyline(
+                        points: pr.points,
+                        color: Colors.white.withValues(alpha: 0.88),
+                        strokeWidth: 7.0,
+                      ),
+                      Polyline(
+                        points: pr.points,
+                        color: pr.hasTraffic
                             ? VanetColors.alertRed
-                            : const Color(0xFF22C55E))
-                        .withValues(alpha: 0.78),
-                    strokeWidth: 2.2,
-                    pattern: const StrokePattern.dotted(),
-                  );
-                }).where((p) => p.points.isNotEmpty).toList(),
+                            : const Color(0xFF16A34A),
+                        strokeWidth: 4.2,
+                      ),
+                    ],
+                ],
               ),
 
             // 30-meter red Traffic Zone ring around any vehicle stopped 1+ min
@@ -368,10 +368,8 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                                         ),
                                       ],
                                     ),
-                                    child: Icon(
-                                      v.isInTraffic
-                                          ? Icons.traffic_rounded
-                                          : Icons.directions_car_rounded,
+                                    child: const Icon(
+                                      Icons.directions_car_rounded,
                                       color: Colors.white,
                                       size: 17,
                                     ),
@@ -398,9 +396,7 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                                 ],
                               ),
                               child: Text(
-                                v.isInTraffic
-                                    ? '${v.isSelf ? "You" : v.name} • TRAFFIC'
-                                    : (v.isSelf ? 'You' : v.name),
+                                v.isSelf ? 'You' : v.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -571,6 +567,19 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
     };
 
     final polylines = <gmaps.Polyline>{
+      if (widget.routes.isEmpty)
+        for (final pr in widget.peerRoadRoutes)
+          if (pr.points.length >= 2)
+            gmaps.Polyline(
+              polylineId: gmaps.PolylineId('peer_${pr.id}'),
+              points: pr.points
+                  .map((p) => gmaps.LatLng(p.latitude, p.longitude))
+                  .toList(),
+              color: pr.hasTraffic
+                  ? VanetColors.alertRed
+                  : const Color(0xFF16A34A),
+              width: 5,
+            ),
       for (var i = 0; i < widget.routes.length; i++)
         gmaps.Polyline(
           polylineId: gmaps.PolylineId('route_$i'),

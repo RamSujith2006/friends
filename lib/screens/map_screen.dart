@@ -240,6 +240,8 @@ class _MapScreenState extends State<MapScreen> {
                         center: c.mapCenter,
                         destinationPin: c.destination,
                         routes: c.routeOptions,
+                        peerRoadRoutes:
+                            c.destination == null ? c.peerRoadRoutes : const [],
                         selectedRouteIndex: c.selectedRouteIndex,
                         primaryRoute: c.primaryRoute,
                         secondaryRoute: c.secondaryRoute,
@@ -247,7 +249,7 @@ class _MapScreenState extends State<MapScreen> {
                         selectedRoadId: c.selectedRoadId,
                         userGpsLocation: c.userGpsLocation,
                         vehicles: c.vehicles,
-                        alertPin: alert?.pinLatLng,
+                        alertPin: null,
                         isSatellite: c.satelliteView,
                         useGoogleMaps: c.useGoogleMaps,
                         trafficEnabled: c.trafficLayerEnabled,
@@ -1024,23 +1026,34 @@ class _MapScreenState extends State<MapScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () async {
-              final msgId = await widget.controller.sendEncryptedBeacon(
-                widget.controller.selectedVehicleIndex,
-              );
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Verified V2V message $msgId sent'),
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-            },
-            icon: const Icon(Icons.lock_rounded, size: 18),
-            label: const Text('Send Encrypted V2V Message'),
-          ),
+          if (!vehicle.isSelf)
+            ElevatedButton.icon(
+              onPressed: () {
+                _searchCtrl.text = vehicle.name;
+                widget.controller
+                    .routeToVehicle(widget.controller.selectedVehicleIndex);
+              },
+              icon: const Icon(Icons.directions_rounded, size: 18),
+              label: Text('Real Road Route to ${vehicle.name}'),
+            )
+          else
+            ElevatedButton.icon(
+              onPressed: () async {
+                final msgId = await widget.controller.sendEncryptedBeacon(
+                  widget.controller.selectedVehicleIndex,
+                );
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Verified V2V message $msgId sent'),
+                    behavior: SnackBarBehavior.floating,
+                    duration: const Duration(seconds: 2),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.lock_rounded, size: 18),
+              label: const Text('Send Encrypted V2V Message'),
+            ),
         ],
       ),
     );

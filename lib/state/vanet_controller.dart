@@ -233,6 +233,13 @@ class VanetController extends ChangeNotifier {
   String? _lastRerouteReason;
   DateTime? _lastRerouteAt;
 
+  // Real road routes connecting You -> each online peer vehicle (NO straight lines!)
+  final Map<String, RouteOption> _peerRoadRoutes = {};
+  final Map<String, DateTime> _peerRouteUpdatedAt = {};
+  final Map<String, LatLng> _peerRouteOrigin = {};
+  final Map<String, LatLng> _peerRouteTarget = {};
+  final Set<String> _peerRouteFetching = {};
+
   // Background Execution State
   bool _backgroundMonitoringEnabled = true;
   bool _backgroundNotificationsEnabled = true;
@@ -781,6 +788,107 @@ class VanetController extends ChangeNotifier {
     }
 
     _connections = onlinePeers;
+    _pruneAndRefreshPeerRoadRoutes();
+  }
+
+  /// Fetches real OSRM driving routes from You -> each online peer vehicle
+  /// so the map shows real streets instead of straight crow-flies lines.
+  void _pruneAndRefreshPeerRoadRoutes() {
+    if (_skipFirebaseInit || !_isLoggedIn) return;
+    final activeKeys = _connections
+        .where((c) => c.peerSharingEnabled && c.peerLocation != null)
+        .map((c) => FirebaseSyncService.emailKey(c.peerEmail))
+        .toSet();
+
+    _peerRoadRoutes.removeWhere((k, _) => !activeKeys.contains(k));
+    _peerRouteUpdatedAt.removeWhere((k, _) => !activeKeys.contains(k));
+    _peerRouteOrigin.removeWhere((k, _) => !activeKeys.contains(k));
+    _peerRouteTarget.removeWhere((k, _) => !activeKeys.contains(k));
+
+    final origin = _userGpsLocation ?? _mapCenter;
+    final now = DateTime.now();
+
+    for (var i = 0; i < _connections.length; i++) {
+      final conn = _connections[i];
+      if (!conn.peerSharingEnabled || conn.peerLocation == null) continue;
+      final peerKey = FirebaseSyncService.emailKey(conn.peerEmail);
+      final target = conn.peerLocation!;
+
+      // Skip if practically same location (< 25m apart — no route needed)
+      final distApart = _geoDistance.as(LengthUnit.Meter, origin, target);
+      if (distApart < 25) {
+        _peerRoadRoutes.remove(peerKey);
+        continue;
+      }
+
+      if (_peerRouteFetching.contains(peerKey)) continue;
+
+      final lastAt = _peerRouteUpdatedAt[peerKey];
+      final lastOrigin = _peerRouteOrigin[peerKey];
+      final lastTarget = _peerRouteTarget[peerKey];
+      final originMoved = lastOrigin == null ||
+          _geoDistance.as(LengthUnit.Meter, lastOrigin, origin) > 40;
+      final targetMoved = lastTarget == null ||
+          _geoDistance.as(LengthUnit.Meter, lastTarget, target) > 40;
+      final stale =
+          lastAt == null || now.difference(lastAt).inSeconds >= 20;
+
+      if (!originMoved && !targetMoved && !stale && _peerRoadRoutes.containsKey(peerKey)) {
+        continue;
+      }
+
+      _peerRouteFetching.add(peerKey);
+      final anonLabel = 'Vehicle ${i + 1}';
+      final peerInTraffic = isVehicleInTraffic(conn.peerEmail);
+
+      unawaited(
+        _routingService
+            .calculateRoutes(
+              origin: origin,
+              destination: target,
+              trafficPoints: _collectActiveTrafficSpots(),
+            )
+            .then((routes) {
+          if (routes.isNotEmpty) {
+            final best = routes.first;
+            _peerRoadRoutes[peerKey] = best.copyWith(
+              label: anonLabel,
+              trafficHits: peerInTraffic ? 1 : best.trafficHits,
+            );
+            _peerRouteUpdatedAt[peerKey] = DateTime.now();
+            _peerRouteOrigin[peerKey] = origin;
+            _peerRouteTarget[peerKey] = target;
+            notifyListeners();
+          }
+        }).whenComplete(() {
+          _peerRouteFetching.remove(peerKey);
+        }),
+      );
+    }
+  }
+
+  /// Calculates full Fastest + Alternative real road routes to reach a live peer vehicle.
+  Future<void> routeToVehicle(int index) async {
+    final list = vehicles;
+    if (index < 0 || index >= list.length) return;
+    final v = list[index];
+    if (v.isSelf) return;
+    await setDestination(v.position, label: v.name);
+  }
+
+  Future<void> routeToPeerByEmail(String peerEmail, {String? label}) async {
+    final idx = _connections.indexWhere(
+      (c) =>
+          FirebaseSyncService.emailKey(c.peerEmail) ==
+          FirebaseSyncService.emailKey(peerEmail),
+    );
+    if (idx == -1) return;
+    final peer = _connections[idx];
+    if (peer.peerLocation == null) return;
+    await setDestination(
+      peer.peerLocation!,
+      label: label ?? 'Vehicle ${idx + 1}',
+    );
   }
 
   // ==================== Getters ====================
@@ -922,6 +1030,7 @@ class VanetController extends ChangeNotifier {
   int get rerouteCount => _rerouteCount;
   String? get lastRerouteReason => _lastRerouteReason;
   List<LatLng> get activeTrafficSpots => _collectActiveTrafficSpots();
+  List<RouteOption> get peerRoadRoutes => _peerRoadRoutes.values.toList();
 
   int get selectedVehicleIndex {
     final v = vehicles;
@@ -1079,6 +1188,7 @@ class VanetController extends ChangeNotifier {
       _userHeadingRad = pos.heading * math.pi / 180.0;
       _evaluateStationaryTraffic();
       _checkOffRouteLiveReroute();
+      _pruneAndRefreshPeerRoadRoutes();
       _runPipelineInternal();
       _publishSelfLocation();
       notifyListeners();
@@ -1248,6 +1358,11 @@ class VanetController extends ChangeNotifier {
     _selectedRouteIndex = 0;
     _routeError = null;
     _lastRerouteReason = null;
+    _peerRoadRoutes.clear();
+    _peerRouteUpdatedAt.clear();
+    _peerRouteOrigin.clear();
+    _peerRouteTarget.clear();
+    _peerRouteFetching.clear();
     _userName = '';
     _userEmail = '';
     _uid = '';

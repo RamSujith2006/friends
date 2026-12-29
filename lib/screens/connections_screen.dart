@@ -235,6 +235,22 @@ class ConnectionsScreen extends StatelessWidget {
           ),
           IconButton(
             icon: const Icon(
+              Icons.directions_rounded,
+              color: VanetColors.successGreen,
+            ),
+            tooltip: 'Real road route',
+            onPressed: peer.peerLocation != null
+                ? () {
+                    c.routeToPeerByEmail(
+                      peer.peerEmail,
+                      label: displayLabel,
+                    );
+                    onOpenMap();
+                  }
+                : null,
+          ),
+          IconButton(
+            icon: const Icon(
               Icons.map_outlined,
               color: VanetColors.primaryBlue,
             ),
