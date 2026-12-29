@@ -414,6 +414,7 @@ class VanetController extends ChangeNotifier {
             storedName != _userName &&
             _uid == user.uid) {
           _userName = storedName;
+          _publishSelfLocation();
           notifyListeners();
         }
       }),
@@ -1103,7 +1104,7 @@ class VanetController extends ChangeNotifier {
     final list = <RealVehicleNode>[
       RealVehicleNode(
         id: selfId,
-        name: _userName.isEmpty ? 'Your Vehicle' : '$_userName (You)',
+        name: _userName.isEmpty ? 'You' : _userName,
         email: _userEmail,
         isSelf: true,
         position: selfPos,
@@ -1313,9 +1314,12 @@ class VanetController extends ChangeNotifier {
     );
 
     if (res.success) {
+      final resolvedName = (res.name?.trim().isNotEmpty ?? false)
+          ? res.name!.trim()
+          : displayName;
       _isLoggedIn = true;
       _uid = res.uid ?? 'local_user';
-      _userName = displayName;
+      _userName = resolvedName;
       _userEmail = cleanEmail;
       _myFriendUid = FirebaseSyncService.deterministicSixDigitUid(cleanEmail);
       _restoreSharingPrefsLocal(cleanEmail);
@@ -1330,7 +1334,7 @@ class VanetController extends ChangeNotifier {
       unawaited(_syncNativeAndroidMonitor());
       unawaited(_restoreSharingPrefsRemote(_uid));
       unawaited(_restoreAvatarIconRemote(_uid));
-      unawaited(_initSixDigitFriendUid(_uid, cleanEmail, displayName));
+      unawaited(_initSixDigitFriendUid(_uid, cleanEmail, resolvedName));
       if (!_hasResolvedRealLocation) {
         unawaited(refreshRealLocation());
       } else {
@@ -1362,6 +1366,21 @@ class VanetController extends ChangeNotifier {
       sharedToUids: isOnline ? _sharedFriendUids.toList() : const [],
       avatarIcon: _userAvatarIcon,
     );
+  }
+
+  Future<void> updateUserName(String newName) async {
+    final clean = newName.trim();
+    if (clean.isEmpty) return;
+    _userName = clean;
+    _publishSelfLocation();
+    notifyListeners();
+    if (_uid.isNotEmpty) {
+      await _firebaseSync.updateUserDisplayName(
+        uid: _uid,
+        friendUid: _myFriendUid,
+        newName: clean,
+      );
+    }
   }
 
   String get userAvatarIcon => _userAvatarIcon;
@@ -1459,7 +1478,7 @@ class VanetController extends ChangeNotifier {
               0,
               TrafficCheckRequest(
                 id: id,
-                fromName: val['fromName']?.toString() ?? 'Peer Driver',
+                fromName: val['fromName']?.toString() ?? 'Friend',
                 fromEmail: val['fromEmail']?.toString() ?? '',
                 toEmail: _userEmail,
                 roadName: val['roadName']?.toString() ?? _currentAreaLabel,

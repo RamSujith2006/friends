@@ -345,6 +345,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Future<void> _showEditNameDialog(
+    BuildContext context,
+    VanetController c,
+  ) async {
+    final ctrl = TextEditingController(text: c.userName);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Change Name'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Name',
+            hintText: 'Enter your name',
+            prefixIcon: Icon(Icons.person_outline_rounded),
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved != null && saved.trim().isNotEmpty) {
+      await c.updateUserName(saved);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Name updated to ${saved.trim()}'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
   Future<void> _showAvatarPickerSheet(
     BuildContext context,
     VanetController c,
@@ -595,7 +642,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       animation: widget.controller,
       builder: (context, _) {
         final c = widget.controller;
-        final v = c.selectedVehicle;
 
         return Scaffold(
           backgroundColor: const Color(0xFFF1F5FA),
@@ -674,13 +720,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  '${c.userName.isEmpty ? "Driver" : c.userName} • ${v.isSelf ? "Your Vehicle" : v.name}',
-                                  style: const TextStyle(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: VanetColors.textDark,
-                                  ),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        c.userName.isEmpty
+                                            ? 'User'
+                                            : c.userName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                          color: VanetColors.textDark,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    InkWell(
+                                      onTap: () =>
+                                          _showEditNameDialog(context, c),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(4),
+                                        child: Icon(
+                                          Icons.edit_rounded,
+                                          size: 16,
+                                          color: VanetColors.primaryBlue,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: 2),
                                 Text(

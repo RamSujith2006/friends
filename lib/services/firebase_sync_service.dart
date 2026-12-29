@@ -291,7 +291,8 @@ class FirebaseSyncService {
     return null;
   }
 
-  Future<({bool success, String? uid, String message})> signInOrRegister({
+  Future<({bool success, String? uid, String? name, String message})>
+      signInOrRegister({
     required String email,
     required String password,
     required String displayName,
@@ -301,6 +302,7 @@ class FirebaseSyncService {
       return (
         success: true,
         uid: 'local_${emailKey(email)}',
+        name: displayName,
         message: 'Signed in locally (Firebase offline)',
       );
     }
@@ -321,24 +323,83 @@ class FirebaseSyncService {
       }
 
       final uid = cred.user?.uid;
+      String resolvedName = displayName;
+      if (!isRegister) {
+        // Preserve the user's real saved Name instead of overwriting with email prefix!
+        final authName = cred.user?.displayName?.trim() ?? '';
+        String storedName = '';
+        if (uid != null && _db != null) {
+          try {
+            final snap = await _db!.ref('users/$uid/displayName').get();
+            storedName = snap.value?.toString().trim() ?? '';
+          } catch (_) {}
+        }
+        if (storedName.isNotEmpty) {
+          resolvedName = storedName;
+        } else if (authName.isNotEmpty) {
+          resolvedName = authName;
+        }
+      }
+
       if (uid != null && _db != null) {
-        await _db!.ref('users/$uid').update({
-          'displayName': displayName,
+        final updates = <String, Object?>{
           'email': email.trim().toLowerCase(),
           'emailKey': emailKey(email),
           'updatedAt': ServerValue.timestamp,
-        });
+        };
+        if (isRegister || resolvedName.isNotEmpty) {
+          updates['displayName'] = resolvedName;
+        }
+        await _db!.ref('users/$uid').update(updates);
       }
 
-      return (success: true, uid: uid, message: 'Connected to Firebase');
+      return (
+        success: true,
+        uid: uid,
+        name: resolvedName,
+        message: 'Connected to Firebase',
+      );
     } on FirebaseAuthException catch (e) {
       return (
         success: false,
         uid: null,
+        name: null,
         message: e.message ?? 'Authentication failed',
       );
     } catch (e) {
-      return (success: false, uid: null, message: e.toString());
+      return (
+        success: false,
+        uid: null,
+        name: null,
+        message: e.toString(),
+      );
+    }
+  }
+
+  Future<void> updateUserDisplayName({
+    required String uid,
+    required String friendUid,
+    required String newName,
+  }) async {
+    final clean = newName.trim();
+    if (!_firebaseReady || clean.isEmpty) return;
+    try {
+      await _auth?.currentUser?.updateDisplayName(clean);
+    } catch (_) {}
+    if (_db != null && uid.isNotEmpty) {
+      try {
+        await _db!.ref('users/$uid').update({
+          'displayName': clean,
+          'updatedAt': ServerValue.timestamp,
+        });
+      } catch (_) {}
+    }
+    if (_db != null && friendUid.isNotEmpty) {
+      try {
+        await _db!.ref('uid_directory/$friendUid').update({
+          'name': clean,
+        });
+      } catch (_) {}
     }
   }
 

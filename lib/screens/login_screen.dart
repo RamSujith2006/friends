@@ -158,8 +158,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextField(
                         controller: _nameCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Driver Name',
-                          hintText: 'Alex',
+                          labelText: 'Name',
+                          hintText: 'Your Name',
                           prefixIcon: Icon(Icons.person_outline),
                           border: OutlineInputBorder(),
                         ),
@@ -171,7 +171,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
                         labelText: 'Gmail',
-                        hintText: 'driver@gmail.com',
+                        hintText: 'name@gmail.com',
                         prefixIcon: Icon(Icons.email_outlined),
                         border: OutlineInputBorder(),
                       ),
