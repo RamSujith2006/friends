@@ -668,12 +668,28 @@ class VanetController extends ChangeNotifier {
       final lng = (val['lng'] as num).toDouble();
       final heading = (val['heading'] as num?)?.toDouble() ?? 0.0;
       final speed = (val['speed'] as num?)?.toInt() ?? 0;
-      final anonLabel = 'Vehicle ${i + 1}';
+      final friendEntry = _friends.firstWhere(
+        (f) => f.emailKey == normKey,
+        orElse: () => FriendProfile(
+          friendUid: peerFriendUid,
+          name: '',
+          email: peerEmail,
+          emailKey: normKey,
+        ),
+      );
+      final rawName = val['name']?.toString().trim() ?? '';
+      final displayName = rawName.isNotEmpty
+          ? rawName
+          : (friendEntry.name.trim().isNotEmpty
+              ? friendEntry.name.trim()
+              : (peerEmail.isNotEmpty
+                  ? peerEmail.split('@').first
+                  : 'Vehicle ${i + 1}'));
 
       onlinePeers.add(
         ConnectionRecord(
           id: 'FRD-$normKey',
-          peerName: anonLabel,
+          peerName: displayName,
           peerEmail: peerEmail,
           peerFriendUid: peerFriendUid,
           status: 'accepted',
@@ -833,11 +849,15 @@ class VanetController extends ChangeNotifier {
           conn.peerLocation != null) {
         final peerStoppedSec = stationarySecondsFor(conn.peerEmail);
         final peerTraffic = isVehicleInTraffic(conn.peerEmail);
-        final anonLabel = 'Vehicle ${i + 1}';
+        final displayLabel = conn.peerName.trim().isNotEmpty
+            ? conn.peerName.trim()
+            : 'Vehicle ${i + 1}';
         list.add(
           RealVehicleNode(
-            id: anonLabel,
-            name: anonLabel,
+            id: conn.peerFriendUid.isNotEmpty
+                ? conn.peerFriendUid
+                : displayLabel,
+            name: displayLabel,
             email: '',
             isSelf: false,
             position: conn.peerLocation!,
@@ -849,7 +869,7 @@ class VanetController extends ChangeNotifier {
             trustScore: 0.94,
             authMethod: AuthMethod.lightweight,
             packetsSent: 0,
-            roadName: peerTraffic ? 'TRAFFIC (Stopped 1m+)' : 'Live Peer GPS',
+            roadName: peerTraffic ? 'TRAFFIC (Stopped 1m+)' : 'Live Friend GPS',
             stationarySeconds: peerStoppedSec,
             isInTraffic: peerTraffic,
           ),

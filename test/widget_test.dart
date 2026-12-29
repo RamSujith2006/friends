@@ -338,6 +338,7 @@ void main() {
 
       expect(find.text('Your Unique Friend UID'), findsOneWidget);
       expect(find.text('111111'), findsOneWidget);
+      expect(find.text('Found User'), findsOneWidget);
       expect(find.text('UID: 551234'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Add Friend'),
@@ -346,14 +347,13 @@ void main() {
       );
       expect(find.text('Add Friend'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('UID: 739204'),
+        find.text('Secret Sender • UID: 739204'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('UID: 739204'), findsOneWidget);
+      expect(find.text('Secret Sender • UID: 739204'), findsOneWidget);
       expect(find.text('Accept'), findsOneWidget);
       expect(find.text('hidden@gmail.com'), findsNothing);
-      expect(find.text('Hidden Name'), findsNothing);
       expect(find.text('sender@gmail.com'), findsNothing);
 
       // Accept incoming request -> moves into Friends List (2)
@@ -363,6 +363,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.friends.length, 2);
       expect(controller.incomingFriendRequests, isEmpty);
+
+      await tester.scrollUntilVisible(
+        find.text('Hidden Name  •  UID: 482917'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Hidden Name  •  UID: 482917'), findsOneWidget);
 
       // Single-friend sharing enables ONLY the targeted friend UID
       controller.toggleFriendLocationSharing('482917');

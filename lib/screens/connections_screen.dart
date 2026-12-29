@@ -474,17 +474,20 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'UID: ${found.friendUid}',
+                  found.name,
                   style: const TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w800,
                     color: VanetColors.navyBar,
-                    fontFamily: 'monospace',
                   ),
                 ),
-                const Text(
-                  'Verified LiveTrack User',
-                  style: TextStyle(fontSize: 11.5, color: VanetColors.textMuted),
+                Text(
+                  'UID: ${found.friendUid}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: VanetColors.textMuted,
+                    fontFamily: 'monospace',
+                  ),
                 ),
               ],
             ),
@@ -569,11 +572,10 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'UID: ${req.fromFriendUid}',
+                  '${req.fromName} • UID: ${req.fromFriendUid}',
                   style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14.5,
-                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
                     color: VanetColors.textDark,
                   ),
                 ),
@@ -666,6 +668,11 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     final onlineRec = c.onlineRecordForFriend(friend.emailKey);
     final isOnline = onlineRec != null;
     final sharingWithThis = c.isSharingWithFriend(friend.friendUid);
+    final displayName = (isOnline && onlineRec.peerName.trim().isNotEmpty)
+        ? onlineRec.peerName.trim()
+        : (friend.name.trim().isNotEmpty
+            ? friend.name.trim()
+            : 'Vehicle $vehicleNumber');
     final accent = isOnline ? VanetColors.successGreen : VanetColors.textMuted;
 
     return Container(
@@ -703,7 +710,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Vehicle $vehicleNumber  •  UID: ${friend.friendUid}',
+                      '$displayName  •  UID: ${friend.friendUid}',
                       style: const TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,
@@ -769,7 +776,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                   onPressed: () {
                     c.routeToPeerByEmail(
                       friend.email,
-                      label: 'Vehicle $vehicleNumber',
+                      label: displayName,
                     );
                     widget.onOpenMap();
                   },
