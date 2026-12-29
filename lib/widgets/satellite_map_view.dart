@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart' hide Path;
+import '../services/routing_service.dart';
 import '../services/vanet_security_pipeline_service.dart';
 import '../state/vanet_controller.dart';
 import '../theme/vanet_theme.dart';
@@ -12,6 +13,9 @@ class SatelliteMapView extends StatefulWidget {
     required this.center,
     required this.vehicles,
     this.alertPin,
+    this.destinationPin,
+    this.routes = const [],
+    this.selectedRouteIndex = 0,
     this.primaryRoute = const [],
     this.secondaryRoute = const [],
     this.realRoads = const [],
@@ -31,6 +35,7 @@ class SatelliteMapView extends StatefulWidget {
     this.controlsBottomOffset = 18.0,
     this.onVehicleTap,
     this.onRoadTap,
+    this.onMapLongPress,
     this.onAlertTap,
     this.onToggleLayer,
     this.onLocatePressed,
@@ -39,6 +44,9 @@ class SatelliteMapView extends StatefulWidget {
   final LatLng center;
   final List<RealVehicleNode> vehicles;
   final LatLng? alertPin;
+  final LatLng? destinationPin;
+  final List<RouteOption> routes;
+  final int selectedRouteIndex;
   final List<LatLng> primaryRoute;
   final List<LatLng> secondaryRoute;
   final List<RealRoadSegment> realRoads;
@@ -58,6 +66,7 @@ class SatelliteMapView extends StatefulWidget {
   final double controlsBottomOffset;
   final ValueChanged<int>? onVehicleTap;
   final ValueChanged<RealRoadSegment>? onRoadTap;
+  final ValueChanged<LatLng>? onMapLongPress;
   final VoidCallback? onAlertTap;
   final VoidCallback? onToggleLayer;
   final VoidCallback? onLocatePressed;
@@ -87,7 +96,7 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
     if (oldWidget.zoom != widget.zoom) {
       _currentZoom = widget.zoom;
       if (!widget.useGoogleMaps) {
-        _mapController.move(_mapController.camera.center, _currentZoom);
+        _mapController.move(widget.center, _currentZoom);
       }
     } else if (widget.followSelected &&
         widget.vehicles.isNotEmpty &&
@@ -176,8 +185,11 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
           options: MapOptions(
             initialCenter: widget.center,
             initialZoom: _currentZoom,
-            minZoom: 11.0,
+            minZoom: 5.0,
             maxZoom: 19.0,
+            onLongPress: widget.onMapLongPress != null
+                ? (_, point) => widget.onMapLongPress!(point)
+                : null,
             interactionOptions: InteractionOptions(
               flags: widget.interactive
                   ? InteractiveFlag.all
@@ -203,6 +215,42 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                 userAgentPackageName: 'com.example.vehicle',
                 tileProvider: _tileProvider,
                 maxZoom: 19,
+              ),
+
+            // Calculated alternative routes (unselected underneath, selected on top)
+            if (widget.routes.isNotEmpty)
+              PolylineLayer(
+                polylines: [
+                  // Draw alternative (unselected) routes first
+                  for (var i = 0; i < widget.routes.length; i++)
+                    if (i != widget.selectedRouteIndex &&
+                        widget.routes[i].points.length >= 2)
+                      Polyline(
+                        points: widget.routes[i].points,
+                        color: widget.routes[i].hasTraffic
+                            ? VanetColors.warningOrange.withValues(alpha: 0.72)
+                            : const Color(0xFF64748B).withValues(alpha: 0.76),
+                        strokeWidth: 4.5,
+                        pattern: const StrokePattern.dotted(),
+                      ),
+                  // Draw selected route with crisp white casing + vivid fill
+                  if (widget.selectedRouteIndex < widget.routes.length &&
+                      widget.routes[widget.selectedRouteIndex].points.length >=
+                          2) ...[
+                    Polyline(
+                      points: widget.routes[widget.selectedRouteIndex].points,
+                      color: Colors.white.withValues(alpha: 0.92),
+                      strokeWidth: 9.0,
+                    ),
+                    Polyline(
+                      points: widget.routes[widget.selectedRouteIndex].points,
+                      color: widget.routes[widget.selectedRouteIndex].hasTraffic
+                          ? VanetColors.warningOrange
+                          : VanetColors.primaryBlue,
+                      strokeWidth: 5.5,
+                    ),
+                  ],
+                ],
               ),
 
             // Keep only subtle V2V link lines when multiple online vehicles are present
@@ -370,6 +418,48 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                     );
                   }),
 
+                // Destination Pin Marker
+                if (widget.destinationPin != null)
+                  Marker(
+                    point: widget.destinationPin!,
+                    width: 44,
+                    height: 50,
+                    alignment: Alignment.topCenter,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: VanetColors.navyBar,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white,
+                              width: 2.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.35),
+                                blurRadius: 6,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.flag_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        ),
+                        CustomPaint(
+                          size: const Size(12, 8),
+                          painter: _PinTipPainter(color: VanetColors.navyBar),
+                        ),
+                      ],
+                    ),
+                  ),
+
                 // Active Alert Pin Marker
                 if (widget.alertPin != null)
                   Marker(
@@ -480,6 +570,23 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
             ),
     };
 
+    final polylines = <gmaps.Polyline>{
+      for (var i = 0; i < widget.routes.length; i++)
+        gmaps.Polyline(
+          polylineId: gmaps.PolylineId('route_$i'),
+          points: widget.routes[i].points
+              .map((p) => gmaps.LatLng(p.latitude, p.longitude))
+              .toList(),
+          color: i == widget.selectedRouteIndex
+              ? (widget.routes[i].hasTraffic
+                  ? VanetColors.warningOrange
+                  : VanetColors.primaryBlue)
+              : const Color(0xFF64748B),
+          width: i == widget.selectedRouteIndex ? 6 : 4,
+          zIndex: i == widget.selectedRouteIndex ? 2 : 1,
+        ),
+    };
+
     final markers = <gmaps.Marker>{
       if (widget.showVehicles)
         ...List.generate(widget.vehicles.length, (i) {
@@ -504,6 +611,18 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                 : null,
           );
         }),
+      if (widget.destinationPin != null)
+        gmaps.Marker(
+          markerId: const gmaps.MarkerId('destination_pin'),
+          position: gmaps.LatLng(
+            widget.destinationPin!.latitude,
+            widget.destinationPin!.longitude,
+          ),
+          infoWindow: const gmaps.InfoWindow(title: 'Destination'),
+          icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
+            gmaps.BitmapDescriptor.hueBlue,
+          ),
+        ),
       if (widget.alertPin != null)
         gmaps.Marker(
           markerId: const gmaps.MarkerId('alert_pin'),
@@ -536,7 +655,11 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
           myLocationEnabled: false,
           zoomControlsEnabled: false,
           circles: circles,
+          polylines: polylines,
           markers: markers,
+          onLongPress: widget.onMapLongPress != null
+              ? (pt) => widget.onMapLongPress!(LatLng(pt.latitude, pt.longitude))
+              : null,
           onMapCreated: (c) => _googleController = c,
         ),
         if (widget.showMapControls) _buildMapControlsOverlay(),
@@ -655,6 +778,10 @@ class _MapControlButton extends StatelessWidget {
 }
 
 class _PinTipPainter extends CustomPainter {
+  const _PinTipPainter({this.color = VanetColors.alertRed});
+
+  final Color color;
+
   @override
   void paint(Canvas canvas, Size size) {
     final path = Path()
@@ -662,9 +789,10 @@ class _PinTipPainter extends CustomPainter {
       ..lineTo(size.width / 2, size.height)
       ..lineTo(size.width, 0)
       ..close();
-    canvas.drawPath(path, Paint()..color = VanetColors.alertRed);
+    canvas.drawPath(path, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _PinTipPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

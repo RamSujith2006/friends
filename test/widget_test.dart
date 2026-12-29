@@ -6,6 +6,7 @@ import 'package:vehicle/models/vanet_data.dart';
 import 'package:vehicle/screens/connections_screen.dart';
 import 'package:vehicle/screens/notifications_screen.dart';
 import 'package:vehicle/screens/profile_screen.dart';
+import 'package:vehicle/services/routing_service.dart';
 import 'package:vehicle/services/vanet_security_pipeline_service.dart';
 import 'package:vehicle/state/vanet_controller.dart';
 
@@ -154,6 +155,116 @@ void main() {
       expect(find.text('VANET LiveTrack'), findsOneWidget);
     },
   );
+
+  test('RoutingService ranks alternatives using live traffic penalties and selects fastest route', () {
+    final service = RoutingService();
+    const trafficSpot = LatLng(13.0830, 80.2710);
+
+    final congestedShort = RouteOption(
+      id: 'r_short',
+      label: 'Route A',
+      summary: 'via Court Road',
+      points: const [
+        LatLng(13.0820, 80.2700),
+        LatLng(13.0830, 80.2710), // hits traffic!
+        LatLng(13.0850, 80.2730),
+      ],
+      distanceMeters: 1800,
+      baseDurationSeconds: 300, // 5 min base, +4 min jam = 9 min
+      trafficPenaltySeconds: 0,
+      trafficHits: 0,
+      isRecommended: false,
+    );
+    final clearAlt = RouteOption(
+      id: 'r_clear',
+      label: 'Route B',
+      summary: 'via Bypass Road',
+      points: const [
+        LatLng(13.0820, 80.2700),
+        LatLng(13.0880, 80.2780), // far from traffic spot
+        LatLng(13.0850, 80.2730),
+      ],
+      distanceMeters: 2400,
+      baseDurationSeconds: 360, // 6 min clear
+      trafficPenaltySeconds: 0,
+      trafficHits: 0,
+      isRecommended: false,
+    );
+
+    final ranked = service.rankRoutesWithTraffic(
+      [congestedShort, clearAlt],
+      trafficPoints: const [trafficSpot],
+    );
+
+    expect(ranked.length, 2);
+    expect(ranked.first.id, 'r_clear');
+    expect(ranked.first.label, 'Fastest');
+    expect(ranked.first.isRecommended, isTrue);
+    expect(ranked.first.hasTraffic, isFalse);
+    expect(ranked.first.distanceText, '2.4 km');
+    expect(ranked.first.etaText, '6 min');
+
+    expect(ranked.last.id, 'r_short');
+    expect(ranked.last.hasTraffic, isTrue);
+    expect(ranked.last.trafficHits, 1);
+    expect(ranked.last.etaText, '9 min');
+  });
+
+  test('Controller automatically reroutes when live traffic blocks selected route', () {
+    final controller = VanetController(skipFirebaseInit: true);
+    const jamPoint = LatLng(13.0830, 80.2710);
+
+    // Seed a live traffic alert on Route A
+    controller.simulateStationaryForTest(
+      emailOrId: 'peer1@gmail.com',
+      name: 'Vehicle 1',
+      position: jamPoint,
+      secondsStopped: 65,
+    );
+
+    controller.setRoutesForTest(
+      destination: const LatLng(13.0850, 80.2730),
+      label: 'Town Hall',
+      routes: const [
+        RouteOption(
+          id: 'route_a',
+          label: 'Fastest',
+          summary: 'via Court Road',
+          points: [
+            LatLng(13.0820, 80.2700),
+            jamPoint,
+            LatLng(13.0850, 80.2730),
+          ],
+          distanceMeters: 1500,
+          baseDurationSeconds: 240, // +4 min = 8 min
+          trafficPenaltySeconds: 0,
+          trafficHits: 0,
+          isRecommended: true,
+        ),
+        RouteOption(
+          id: 'route_b',
+          label: 'Alt 1',
+          summary: 'via Ring Road',
+          points: [
+            LatLng(13.0820, 80.2700),
+            LatLng(13.0890, 80.2810),
+            LatLng(13.0850, 80.2730),
+          ],
+          distanceMeters: 2100,
+          baseDurationSeconds: 300, // 5 min clear
+          trafficPenaltySeconds: 0,
+          trafficHits: 0,
+          isRecommended: false,
+        ),
+      ],
+    );
+
+    expect(controller.selectedRoute?.id, 'route_b');
+    expect(controller.selectedRoute?.isRecommended, isTrue);
+    expect(controller.rerouteCount, 1);
+    expect(controller.lastRerouteReason, contains('Avoided traffic'));
+    controller.dispose();
+  });
 
   test('Vehicle not moving 30m for 1 minute is automatically marked as Traffic and clears when moved >30m', () {
     final controller = VanetController(skipFirebaseInit: true);

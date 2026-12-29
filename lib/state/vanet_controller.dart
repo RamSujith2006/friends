@@ -13,6 +13,7 @@ import '../services/key_generation_service.dart';
 import '../services/key_retrieval_service.dart';
 import '../services/message_service.dart';
 import '../services/real_location_service.dart';
+import '../services/routing_service.dart';
 import '../services/vanet_security_pipeline_service.dart';
 import '../theme/vanet_theme.dart';
 
@@ -167,6 +168,7 @@ class VanetController extends ChangeNotifier {
   final MessageService _messageService = MessageService();
   final FirebaseSyncService _firebaseSync = FirebaseSyncService();
   final RealLocationService _realLocationService = RealLocationService();
+  final RoutingService _routingService = RoutingService();
 
   StreamSubscription<DatabaseEvent>? _reqSub;
   StreamSubscription<DatabaseEvent>? _respSub;
@@ -216,6 +218,20 @@ class VanetController extends ChangeNotifier {
   double _zoomLevel = 16.5;
   int _selectedVehicleIndex = 0;
   int _selectedAlertIndex = 0;
+
+  // Traffic-Aware Routing & Live Rerouting State
+  LatLng? _destination;
+  String _destinationLabel = '';
+  bool _isSearchingDestination = false;
+  List<DestinationSuggestion> _searchResults = const [];
+  bool _isCalculatingRoutes = false;
+  String? _routeError;
+  List<RouteOption> _routeOptions = const [];
+  int _selectedRouteIndex = 0;
+  bool _liveRerouteEnabled = true;
+  int _rerouteCount = 0;
+  String? _lastRerouteReason;
+  DateTime? _lastRerouteAt;
 
   // Background Execution State
   bool _backgroundMonitoringEnabled = true;
@@ -526,6 +542,7 @@ class VanetController extends ChangeNotifier {
 
     if (changed) {
       _runPipelineInternal();
+      _evaluateLiveRoutingForTraffic();
       notifyListeners();
     } else if (_stationaryTrackers.isNotEmpty) {
       notifyListeners();
@@ -884,6 +901,28 @@ class VanetController extends ChangeNotifier {
   bool get showVehicleInspector => _showVehicleInspector;
   double get zoomLevel => _zoomLevel;
 
+  // Routing & ETA Getters
+  LatLng? get destination => _destination;
+  String get destinationLabel => _destinationLabel;
+  bool get isSearchingDestination => _isSearchingDestination;
+  List<DestinationSuggestion> get searchResults => _searchResults;
+  bool get isCalculatingRoutes => _isCalculatingRoutes;
+  String? get routeError => _routeError;
+  List<RouteOption> get routeOptions => _routeOptions;
+  int get selectedRouteIndex {
+    if (_routeOptions.isEmpty) return 0;
+    return _selectedRouteIndex.clamp(0, _routeOptions.length - 1);
+  }
+
+  RouteOption? get selectedRoute =>
+      _routeOptions.isEmpty ? null : _routeOptions[selectedRouteIndex];
+  RouteOption? get bestRoute =>
+      _routeOptions.isEmpty ? null : _routeOptions.first;
+  bool get liveRerouteEnabled => _liveRerouteEnabled;
+  int get rerouteCount => _rerouteCount;
+  String? get lastRerouteReason => _lastRerouteReason;
+  List<LatLng> get activeTrafficSpots => _collectActiveTrafficSpots();
+
   int get selectedVehicleIndex {
     final v = vehicles;
     if (_selectedVehicleIndex >= v.length) return 0;
@@ -1039,6 +1078,7 @@ class VanetController extends ChangeNotifier {
       _userSpeedKmh = speedKmh.round();
       _userHeadingRad = pos.heading * math.pi / 180.0;
       _evaluateStationaryTraffic();
+      _checkOffRouteLiveReroute();
       _runPipelineInternal();
       _publishSelfLocation();
       notifyListeners();
@@ -1201,6 +1241,13 @@ class VanetController extends ChangeNotifier {
     _selectedAlertIndex = 0;
     _selectedRoadId = null;
     _showVehicleInspector = false;
+    _destination = null;
+    _destinationLabel = '';
+    _searchResults = const [];
+    _routeOptions = const [];
+    _selectedRouteIndex = 0;
+    _routeError = null;
+    _lastRerouteReason = null;
     _userName = '';
     _userEmail = '';
     _uid = '';
@@ -1648,6 +1695,246 @@ class VanetController extends ChangeNotifier {
       hasTraffic: hasTraffic,
       overrideRoad: roadName,
     );
+  }
+
+  // ==================== Traffic-Aware Routing & Live Rerouting ====================
+
+  List<LatLng> _collectActiveTrafficSpots() {
+    final spots = <LatLng>[];
+    for (final v in vehicles) {
+      if (v.isInTraffic) {
+        spots.add(v.position);
+      }
+    }
+    for (final a in _alerts) {
+      if (a.severity == VanetAlertSeverity.warning) {
+        spots.add(a.pinLatLng);
+      }
+    }
+    return spots;
+  }
+
+  Future<void> searchDestinations(String query) async {
+    final clean = query.trim();
+    if (clean.length < 2) {
+      _searchResults = const [];
+      _isSearchingDestination = false;
+      notifyListeners();
+      return;
+    }
+
+    _isSearchingDestination = true;
+    notifyListeners();
+    try {
+      final near = _userGpsLocation ?? _mapCenter;
+      _searchResults = await _routingService.searchDestinations(
+        clean,
+        near: near,
+      );
+    } finally {
+      _isSearchingDestination = false;
+      notifyListeners();
+    }
+  }
+
+  void clearSearchResults() {
+    _searchResults = const [];
+    notifyListeners();
+  }
+
+  Future<void> setDestination(
+    LatLng target, {
+    String label = 'Pinned Destination',
+  }) async {
+    _destination = target;
+    _destinationLabel = label;
+    _searchResults = const [];
+    _routeError = null;
+    _lastRerouteReason = null;
+    _showVehicleInspector = false;
+    await _recalculateRoutes(autoSelectBest: true);
+  }
+
+  void clearDestination() {
+    _destination = null;
+    _destinationLabel = '';
+    _searchResults = const [];
+    _routeOptions = const [];
+    _selectedRouteIndex = 0;
+    _routeError = null;
+    _lastRerouteReason = null;
+    _isCalculatingRoutes = false;
+    notifyListeners();
+  }
+
+  void selectRoute(int index) {
+    if (index >= 0 && index < _routeOptions.length) {
+      _selectedRouteIndex = index;
+      notifyListeners();
+    }
+  }
+
+  void toggleLiveReroute() {
+    _liveRerouteEnabled = !_liveRerouteEnabled;
+    notifyListeners();
+  }
+
+  Future<void> refreshRoutes() async {
+    if (_destination == null) return;
+    await _recalculateRoutes(
+      autoSelectBest: true,
+      rerouteReason: 'Routes refreshed with live traffic',
+    );
+  }
+
+  Future<void> _recalculateRoutes({
+    required bool autoSelectBest,
+    String? rerouteReason,
+  }) async {
+    final dest = _destination;
+    if (dest == null) return;
+    final origin = _userGpsLocation ?? _mapCenter;
+
+    _isCalculatingRoutes = true;
+    _routeError = null;
+    notifyListeners();
+
+    try {
+      final routes = await _routingService.calculateRoutes(
+        origin: origin,
+        destination: dest,
+        trafficPoints: _collectActiveTrafficSpots(),
+      );
+      if (_destination != dest) return; // Stale request guard
+
+      if (routes.isEmpty) {
+        _routeOptions = const [];
+        _routeError = 'No driving route found between these points.';
+      } else {
+        _routeOptions = routes;
+        if (autoSelectBest) {
+          _selectedRouteIndex = 0;
+        }
+        // Center map cleanly between origin and destination
+        _mapCenter = LatLng(
+          (origin.latitude + dest.latitude) / 2.0,
+          (origin.longitude + dest.longitude) / 2.0,
+        );
+        final distKm = routes.first.distanceMeters / 1000.0;
+        if (distKm > 15) {
+          _zoomLevel = 11.4;
+        } else if (distKm > 6) {
+          _zoomLevel = 12.6;
+        } else if (distKm > 2.5) {
+          _zoomLevel = 13.8;
+        } else {
+          _zoomLevel = 15.0;
+        }
+
+        if (rerouteReason != null) {
+          _rerouteCount++;
+          _lastRerouteReason = rerouteReason;
+          _lastRerouteAt = DateTime.now();
+          _addLog('REROUTE #$_rerouteCount: $rerouteReason');
+          _emitBackgroundNotification(
+            title: 'Live Route Updated',
+            body: '$rerouteReason (${routes.first.etaText}, ${routes.first.distanceText})',
+            tag: 'live-reroute',
+          );
+        }
+      }
+    } finally {
+      _isCalculatingRoutes = false;
+      notifyListeners();
+    }
+  }
+
+  /// Automatically re-ranks existing routes when live traffic updates;
+  /// switches to a faster alternative if the selected route becomes congested.
+  void _evaluateLiveRoutingForTraffic() {
+    if (!_liveRerouteEnabled || _destination == null || _routeOptions.isEmpty) {
+      return;
+    }
+    final previousSelectedId = selectedRoute?.id;
+    final previousHadTraffic = selectedRoute?.hasTraffic ?? false;
+    final updated = _routingService.rankRoutesWithTraffic(
+      _routeOptions,
+      trafficPoints: _collectActiveTrafficSpots(),
+    );
+    if (updated.isEmpty) return;
+
+    _routeOptions = updated;
+    final best = updated.first;
+    final nowSelectedIdx =
+        updated.indexWhere((r) => r.id == previousSelectedId);
+    final selectedNow =
+        nowSelectedIdx >= 0 ? updated[nowSelectedIdx] : updated.first;
+
+    if (selectedNow.hasTraffic &&
+        !previousHadTraffic &&
+        best.id != selectedNow.id &&
+        best.adjustedDurationSeconds + 30 <
+            selectedNow.adjustedDurationSeconds) {
+      // Automatically switch to the faster clear route!
+      _selectedRouteIndex = 0;
+      _rerouteCount++;
+      _lastRerouteReason =
+          'Avoided traffic on ${selectedNow.summary} — switched to faster route (${best.etaText})';
+      _lastRerouteAt = DateTime.now();
+      _addLog('AUTO REROUTE: $_lastRerouteReason');
+      _emitBackgroundNotification(
+        title: 'Rerouted Around Traffic',
+        body: 'New fastest route: ${best.etaText} (${best.distanceText})',
+        tag: 'auto-reroute-traffic',
+      );
+    } else if (nowSelectedIdx >= 0) {
+      _selectedRouteIndex = nowSelectedIdx;
+    }
+  }
+
+  /// Automatically recalculates route when device moves > 55m off the active route.
+  void _checkOffRouteLiveReroute() {
+    if (!_liveRerouteEnabled ||
+        _destination == null ||
+        _isCalculatingRoutes ||
+        _routeOptions.isEmpty) {
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastRerouteAt != null &&
+        now.difference(_lastRerouteAt!).inSeconds < 12) {
+      return;
+    }
+    final selfPos = _userGpsLocation;
+    final active = selectedRoute;
+    if (selfPos == null || active == null) return;
+
+    final offDist = RoutingService.minDistanceToPolylineMeters(
+      selfPos,
+      active.points,
+    );
+    if (offDist > 55.0) {
+      unawaited(
+        _recalculateRoutes(
+          autoSelectBest: true,
+          rerouteReason: 'Off route (${offDist.round()}m) — recalculated fastest path',
+        ),
+      );
+    }
+  }
+
+  @visibleForTesting
+  void setRoutesForTest({
+    required LatLng destination,
+    required String label,
+    required List<RouteOption> routes,
+  }) {
+    _destination = destination;
+    _destinationLabel = label;
+    _routeOptions = routes;
+    _selectedRouteIndex = 0;
+    _evaluateLiveRoutingForTraffic();
+    notifyListeners();
   }
 
   @override
