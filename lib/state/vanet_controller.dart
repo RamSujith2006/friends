@@ -20,6 +20,88 @@ import '../theme/vanet_theme.dart';
 
 enum VanetAlertSeverity { warning, failed, resolved }
 
+class VehicleAvatarOption {
+  final String key;
+  final String label;
+  final IconData icon;
+
+  const VehicleAvatarOption({
+    required this.key,
+    required this.label,
+    required this.icon,
+  });
+}
+
+const List<VehicleAvatarOption> kVehicleAvatarOptions = [
+  VehicleAvatarOption(
+    key: 'car',
+    label: 'Car',
+    icon: Icons.directions_car_filled_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'bike',
+    label: 'Bike',
+    icon: Icons.two_wheeler_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'scooter',
+    label: 'Scooter',
+    icon: Icons.electric_scooter_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'bus',
+    label: 'Bus',
+    icon: Icons.directions_bus_filled_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'truck',
+    label: 'Truck',
+    icon: Icons.local_shipping_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'taxi',
+    label: 'Taxi',
+    icon: Icons.local_taxi_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'walk',
+    label: 'Walk',
+    icon: Icons.directions_walk_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'person',
+    label: 'Person',
+    icon: Icons.person_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'home',
+    label: 'Home',
+    icon: Icons.home_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'star',
+    label: 'Star',
+    icon: Icons.star_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'heart',
+    label: 'Heart',
+    icon: Icons.favorite_rounded,
+  ),
+  VehicleAvatarOption(
+    key: 'pin',
+    label: 'Pin',
+    icon: Icons.location_on_rounded,
+  ),
+];
+
+IconData iconForAvatarKey(String key) {
+  for (final opt in kVehicleAvatarOptions) {
+    if (opt.key == key) return opt.icon;
+  }
+  return Icons.directions_car_filled_rounded;
+}
+
 class RealVehicleNode {
   final String id;
   final String name;
@@ -36,6 +118,7 @@ class RealVehicleNode {
   final String roadName;
   final int stationarySeconds;
   final bool isInTraffic;
+  final String avatarIcon;
 
   const RealVehicleNode({
     required this.id,
@@ -53,6 +136,7 @@ class RealVehicleNode {
     required this.roadName,
     this.stationarySeconds = 0,
     this.isInTraffic = false,
+    this.avatarIcon = 'car',
   });
 }
 
@@ -177,6 +261,7 @@ class VanetController extends ChangeNotifier {
   bool _shareWithAllFriends = false;
   final Set<String> _sharedFriendUids = {};
   int _sharingPrefsVersion = 0;
+  String _userAvatarIcon = 'car';
 
   // Friends & UID Search State
   List<FriendProfile> _friends = const [];
@@ -308,11 +393,13 @@ class VanetController extends ChangeNotifier {
     _userName = fallbackName;
     _myFriendUid = FirebaseSyncService.deterministicSixDigitUid(email);
     _restoreSharingPrefsLocal(email);
+    _restoreAvatarIconLocal(email);
     _addLog('Restored session: $_userEmail (UID $_myFriendUid)');
     _bindFirebaseListeners();
     _syncBackgroundRunner();
 
     unawaited(_restoreSharingPrefsRemote(user.uid));
+    unawaited(_restoreAvatarIconRemote(user.uid));
     unawaited(_initSixDigitFriendUid(user.uid, email, fallbackName));
 
     unawaited(
@@ -774,6 +861,9 @@ class VanetController extends ChangeNotifier {
                   ? peerEmail.split('@').first
                   : 'Vehicle ${i + 1}'));
 
+      final rawAvatar = val['avatarIcon']?.toString().trim() ?? '';
+      final avatarKey = rawAvatar.isNotEmpty ? rawAvatar : 'car';
+
       onlinePeers.add(
         ConnectionRecord(
           id: 'FRD-$normKey',
@@ -785,6 +875,7 @@ class VanetController extends ChangeNotifier {
           peerLocation: LatLng(lat, lng),
           peerHeadingDeg: heading,
           peerSpeedKmh: speed,
+          avatarIcon: avatarKey,
         ),
       );
     }
@@ -983,6 +1074,7 @@ class VanetController extends ChangeNotifier {
         roadName: _currentAreaLabel,
         stationarySeconds: selfStoppedSec,
         isInTraffic: selfTraffic,
+        avatarIcon: _userAvatarIcon,
       ),
     ];
 
@@ -1016,6 +1108,7 @@ class VanetController extends ChangeNotifier {
             roadName: peerTraffic ? 'TRAFFIC (Stopped 1m+)' : 'Live Friend GPS',
             stationarySeconds: peerStoppedSec,
             isInTraffic: peerTraffic,
+            avatarIcon: conn.avatarIcon,
           ),
         );
       }
@@ -1182,6 +1275,7 @@ class VanetController extends ChangeNotifier {
       _userEmail = cleanEmail;
       _myFriendUid = FirebaseSyncService.deterministicSixDigitUid(cleanEmail);
       _restoreSharingPrefsLocal(cleanEmail);
+      _restoreAvatarIconLocal(cleanEmail);
       _addLog('Signed in: $_userName (UID $_myFriendUid)');
       _bindFirebaseListeners();
       _bindFriendListeners();
@@ -1189,6 +1283,7 @@ class VanetController extends ChangeNotifier {
       _syncBackgroundRunner();
       notifyListeners();
       unawaited(_restoreSharingPrefsRemote(_uid));
+      unawaited(_restoreAvatarIconRemote(_uid));
       unawaited(_initSixDigitFriendUid(_uid, cleanEmail, displayName));
       if (!_hasResolvedRealLocation) {
         unawaited(refreshRealLocation());
@@ -1219,7 +1314,54 @@ class VanetController extends ChangeNotifier {
       friendUid: _myFriendUid,
       shareToAll: isOnline && _shareWithAllFriends,
       sharedToUids: isOnline ? _sharedFriendUids.toList() : const [],
+      avatarIcon: _userAvatarIcon,
     );
+  }
+
+  String get userAvatarIcon => _userAvatarIcon;
+
+  String _avatarStorageKey(String email) =>
+      'vanet_avatar_${FirebaseSyncService.emailKey(email)}';
+
+  void setUserAvatarIcon(String iconKey) {
+    final valid = kVehicleAvatarOptions.any((o) => o.key == iconKey);
+    final chosen = valid ? iconKey : 'car';
+    _userAvatarIcon = chosen;
+    if (_userEmail.isNotEmpty) {
+      BackgroundRunnerService.saveLocal(_avatarStorageKey(_userEmail), chosen);
+    }
+    if (_uid.isNotEmpty) {
+      unawaited(_firebaseSync.saveAvatarIcon(uid: _uid, iconKey: chosen));
+    }
+    _publishSelfLocation();
+    _addLog('Updated map logo to: $chosen');
+    notifyListeners();
+  }
+
+  void _restoreAvatarIconLocal(String email) {
+    if (email.isEmpty) return;
+    final raw = BackgroundRunnerService.loadLocal(_avatarStorageKey(email));
+    if (raw.isNotEmpty && kVehicleAvatarOptions.any((o) => o.key == raw)) {
+      _userAvatarIcon = raw;
+    }
+  }
+
+  Future<void> _restoreAvatarIconRemote(String uid) async {
+    if (uid.isEmpty || !_firebaseSync.firebaseReady) return;
+    final iconKey = await _firebaseSync.fetchAvatarIcon(uid);
+    if (iconKey == null || _uid != uid) return;
+    if (kVehicleAvatarOptions.any((o) => o.key == iconKey) &&
+        iconKey != _userAvatarIcon) {
+      _userAvatarIcon = iconKey;
+      if (_userEmail.isNotEmpty) {
+        BackgroundRunnerService.saveLocal(
+          _avatarStorageKey(_userEmail),
+          iconKey,
+        );
+      }
+      _publishSelfLocation();
+      notifyListeners();
+    }
   }
 
   void _bindFirebaseListeners() {
@@ -1480,6 +1622,7 @@ class VanetController extends ChangeNotifier {
     _userName = '';
     _userEmail = '';
     _uid = '';
+    _userAvatarIcon = 'car';
     _isLoggedIn = false;
     notifyListeners();
   }

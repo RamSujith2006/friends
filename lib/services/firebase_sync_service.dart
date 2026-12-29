@@ -51,6 +51,7 @@ class ConnectionRecord {
   final LatLng? peerLocation;
   final double peerHeadingDeg;
   final int peerSpeedKmh;
+  final String avatarIcon;
 
   const ConnectionRecord({
     required this.id,
@@ -62,6 +63,7 @@ class ConnectionRecord {
     this.peerLocation,
     this.peerHeadingDeg = 0,
     this.peerSpeedKmh = 0,
+    this.avatarIcon = 'car',
   });
 
   ConnectionRecord copyWith({
@@ -73,6 +75,7 @@ class ConnectionRecord {
     bool clearPeerLocation = false,
     double? peerHeadingDeg,
     int? peerSpeedKmh,
+    String? avatarIcon,
   }) {
     return ConnectionRecord(
       id: id,
@@ -85,6 +88,7 @@ class ConnectionRecord {
           clearPeerLocation ? null : (peerLocation ?? this.peerLocation),
       peerHeadingDeg: peerHeadingDeg ?? this.peerHeadingDeg,
       peerSpeedKmh: peerSpeedKmh ?? this.peerSpeedKmh,
+      avatarIcon: avatarIcon ?? this.avatarIcon,
     );
   }
 }
@@ -257,6 +261,26 @@ class FirebaseSyncService {
     return null;
   }
 
+  Future<void> saveAvatarIcon({
+    required String uid,
+    required String iconKey,
+  }) async {
+    if (!_firebaseReady || _db == null || uid.isEmpty) return;
+    try {
+      await _db!.ref('users/$uid/avatarIcon').set(iconKey);
+    } catch (_) {}
+  }
+
+  Future<String?> fetchAvatarIcon(String uid) async {
+    if (!_firebaseReady || _db == null || uid.isEmpty) return null;
+    try {
+      final snap = await _db!.ref('users/$uid/avatarIcon').get();
+      final val = snap.value?.toString().trim();
+      if (val != null && val.isNotEmpty) return val;
+    } catch (_) {}
+    return null;
+  }
+
   Future<({bool success, String? uid, String message})> signInOrRegister({
     required String email,
     required String password,
@@ -412,6 +436,7 @@ class FirebaseSyncService {
     String? friendUid,
     bool shareToAll = false,
     List<String> sharedToUids = const [],
+    String avatarIcon = 'car',
   }) async {
     if (!_firebaseReady || _db == null || email.trim().isEmpty) return;
     final key = emailKey(email);
@@ -447,6 +472,7 @@ class FirebaseSyncService {
       },
       'isOnline': isOnline,
       'inTraffic': inTraffic,
+      'avatarIcon': avatarIcon,
       'friendUid': ?friendUid,
       'stationarySinceMs': ?stationarySinceMs,
       'stationaryAnchorLat': ?stationaryAnchorLat,

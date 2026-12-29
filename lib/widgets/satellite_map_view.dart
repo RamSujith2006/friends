@@ -346,8 +346,8 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                                         ),
                                       ],
                                     ),
-                                    child: const Icon(
-                                      Icons.directions_car_rounded,
+                                    child: Icon(
+                                      iconForAvatarKey(v.avatarIcon),
                                       color: Colors.white,
                                       size: 17,
                                     ),
