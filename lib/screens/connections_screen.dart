@@ -17,13 +17,6 @@ class ConnectionsScreen extends StatelessWidget {
   final VoidCallback onOpenAlerts;
   final bool embedded;
 
-  String _formatStopped(int seconds) {
-    if (seconds < 60) return '${seconds}s';
-    final mins = seconds ~/ 60;
-    final rem = seconds % 60;
-    return rem == 0 ? '${mins}m' : '${mins}m ${rem}s';
-  }
-
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -73,7 +66,7 @@ class ConnectionsScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         const Text(
-                          'Names & Gmail are hidden. Online cars appear as Vehicle 1, Vehicle 2, ... and any car not moving 30m for 1 min auto-marks as Traffic.',
+                          'Names & Gmail are hidden. Online cars appear as Vehicle 1, Vehicle 2, ... with live real road routes.',
                           style: TextStyle(
                             fontSize: 12,
                             color: VanetColors.textDark,
@@ -152,28 +145,17 @@ class ConnectionsScreen extends StatelessWidget {
     int vehicleNumber,
   ) {
     final displayLabel = 'Vehicle $vehicleNumber';
-    final stoppedSec = c.stationarySecondsFor(peer.peerEmail);
-    final inTraffic = c.isVehicleInTraffic(peer.peerEmail);
-    final accent = inTraffic
-        ? VanetColors.alertRed
-        : (stoppedSec >= 20
-            ? VanetColors.warningAmber
-            : VanetColors.successGreen);
-
-    final statusLabel = inTraffic
-        ? 'TRAFFIC • Stopped ${_formatStopped(stoppedSec)}'
-        : (stoppedSec >= 10
-            ? 'Stopped ${_formatStopped(stoppedSec)} / 1m'
-            : 'Moving • ${peer.peerSpeedKmh} km/h');
+    final accent = VanetColors.successGreen;
+    final statusLabel = 'Online • ${peer.peerSpeedKmh} km/h';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: inTraffic ? const Color(0xFFFEF2F2) : Colors.white,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: accent.withValues(alpha: inTraffic ? 0.65 : 0.45),
-          width: inTraffic ? 1.5 : 1.0,
+          color: accent.withValues(alpha: 0.45),
+          width: 1.0,
         ),
       ),
       padding: const EdgeInsets.all(14),
@@ -187,9 +169,7 @@ class ConnectionsScreen extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
-              inTraffic
-                  ? Icons.traffic_rounded
-                  : Icons.directions_car_filled_rounded,
+              Icons.directions_car_filled_rounded,
               color: accent,
             ),
           ),

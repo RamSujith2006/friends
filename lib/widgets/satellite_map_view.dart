@@ -273,27 +273,8 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                 ],
               ),
 
-            // 30-meter red Traffic Zone ring around any vehicle stopped 1+ min
-            if (widget.showVehicles &&
-                widget.vehicles.any((v) => v.isInTraffic))
-              CircleLayer(
-                circles: widget.vehicles
-                    .where((v) => v.isInTraffic)
-                    .map(
-                      (v) => CircleMarker(
-                        point: v.position,
-                        radius: 30,
-                        useRadiusInMeter: true,
-                        color: VanetColors.alertRed.withValues(alpha: 0.24),
-                        borderColor: VanetColors.alertRed,
-                        borderStrokeWidth: 2.5,
-                      ),
-                    )
-                    .toList(),
-              ),
-
             // Real Vehicles (Your GPS + Live Connected Peers) & Optional Active Alert Pin
-            // Sort so vehicles in TRAFFIC always render ON TOP of normal markers.
+            // Sort so peer markers always render cleanly above self marker when overlapping.
             MarkerLayer(
               markers: [
                 if (widget.showVehicles)
@@ -302,9 +283,6 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
                       widget.vehicles.length,
                       (i) => i,
                     )..sort((a, b) {
-                        final ta = widget.vehicles[a].isInTraffic ? 1 : 0;
-                        final tb = widget.vehicles[b].isInTraffic ? 1 : 0;
-                        if (ta != tb) return ta.compareTo(tb);
                         final sa = widget.vehicles[a].isSelf ? 0 : 1;
                         final sb = widget.vehicles[b].isSelf ? 0 : 1;
                         return sa.compareTo(sb);
@@ -552,20 +530,6 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
   }
 
   Widget _buildGoogleMap() {
-    final circles = <gmaps.Circle>{
-      if (widget.showVehicles)
-        ...widget.vehicles.where((v) => v.isInTraffic).map(
-              (v) => gmaps.Circle(
-                circleId: gmaps.CircleId('traffic_${v.id}'),
-                center: gmaps.LatLng(v.position.latitude, v.position.longitude),
-                radius: 30,
-                fillColor: VanetColors.alertRed.withValues(alpha: 0.24),
-                strokeColor: VanetColors.alertRed,
-                strokeWidth: 2,
-              ),
-            ),
-    };
-
     final polylines = <gmaps.Polyline>{
       if (widget.routes.isEmpty)
         for (final pr in widget.peerRoadRoutes)
@@ -663,7 +627,6 @@ class _SatelliteMapViewState extends State<SatelliteMapView> {
           trafficEnabled: widget.trafficEnabled,
           myLocationEnabled: false,
           zoomControlsEnabled: false,
-          circles: circles,
           polylines: polylines,
           markers: markers,
           onLongPress: widget.onMapLongPress != null

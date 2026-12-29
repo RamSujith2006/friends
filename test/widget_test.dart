@@ -214,12 +214,10 @@ void main() {
     final controller = VanetController(skipFirebaseInit: true);
     const jamPoint = LatLng(13.0830, 80.2710);
 
-    // Seed a live traffic alert on Route A
-    controller.simulateStationaryForTest(
-      emailOrId: 'peer1@gmail.com',
-      name: 'Vehicle 1',
+    // Seed a traffic alert on Route A
+    controller.addTrafficAlertForTest(
       position: jamPoint,
-      secondsStopped: 65,
+      roadName: 'Court Road',
     );
 
     controller.setRoutesForTest(
@@ -266,43 +264,11 @@ void main() {
     controller.dispose();
   });
 
-  test('Vehicle not moving 30m for 1 minute is automatically marked as Traffic and clears when moved >30m', () {
+  test('Auto traffic detection is disabled for stationary vehicles', () {
     final controller = VanetController(skipFirebaseInit: true);
-    const spot = LatLng(13.0827, 80.2707);
-    // ~22m north of spot (within 30m radius — should still count as stopped!)
-    const drifted22m = LatLng(13.08290, 80.2707);
-    // ~44m north of spot (> 30m radius — should reset & clear traffic!)
-    const moved44m = LatLng(13.08310, 80.2707);
-
-    controller.simulateStationaryForTest(
-      emailOrId: 'lava129g@gmail.com',
-      name: 'Vehicle 1',
-      position: spot,
-      secondsStopped: 30,
-    );
     expect(controller.isVehicleInTraffic('lava129g@gmail.com'), isFalse);
+    expect(controller.stationarySecondsFor('lava129g@gmail.com'), 0);
     expect(controller.alerts, isEmpty);
-
-    controller.simulateStationaryForTest(
-      emailOrId: 'lava129g@gmail.com',
-      name: 'Vehicle 1',
-      position: drifted22m,
-      secondsStopped: 65,
-    );
-    expect(controller.isVehicleInTraffic('lava129g@gmail.com'), isTrue);
-    expect(controller.alerts.length, 1);
-    expect(controller.alerts.first.title, contains('Auto Traffic Detected'));
-
-    // Now test moving > 30m via normal tracker update check
-    expect(VanetController.stationaryRadiusMeters, 30.0);
-    expect(
-      const Distance().as(LengthUnit.Meter, spot, drifted22m),
-      lessThan(30.0),
-    );
-    expect(
-      const Distance().as(LengthUnit.Meter, spot, moved44m),
-      greaterThan(30.0),
-    );
     controller.dispose();
   });
 
