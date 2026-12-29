@@ -115,21 +115,21 @@ void main() {
       // 3. Navigate directly to Friends tab -> 6-digit UID, Start/Stop sharing, search, friend list
       await tester.tap(find.text('Friends'));
       await tester.pumpAndSettle();
-      expect(find.text('Friends & Live Sharing'), findsOneWidget);
-      expect(find.text('Your Unique Friend UID'), findsOneWidget);
-      expect(find.text('Location Sharing Stopped'), findsOneWidget);
-      expect(find.text('Start Sharing'), findsOneWidget);
-      expect(find.text('Stop Sharing'), findsOneWidget);
+      expect(find.text('Friends &\nLive Sharing'), findsOneWidget);
+      expect(find.text('Your UID'), findsOneWidget);
+      expect(find.text('Sharing Stopped'), findsOneWidget);
+      expect(find.text('Start'), findsOneWidget);
+      expect(find.text('Stop'), findsOneWidget);
 
-      // Tap Start Sharing -> broadcasts live to all friends
-      await tester.tap(find.text('Start Sharing'));
+      // Tap Start -> broadcasts live to all friends
+      await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
-      expect(find.text('Sharing Live to All Friends'), findsOneWidget);
+      expect(find.text('Sharing Ready'), findsOneWidget);
 
-      // Tap Stop Sharing -> hides location from all friends
-      await tester.tap(find.text('Stop Sharing'));
+      // Tap Stop -> hides location from all friends
+      await tester.tap(find.text('Stop'));
       await tester.pumpAndSettle();
-      expect(find.text('Location Sharing Stopped'), findsOneWidget);
+      expect(find.text('Sharing Stopped'), findsOneWidget);
 
       expect(find.text('Add Friend by 6-Digit UID'), findsOneWidget);
       expect(find.text('Friends List (0)'), findsOneWidget);
@@ -336,7 +336,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Your Unique Friend UID'), findsOneWidget);
+      expect(find.text('Your UID'), findsOneWidget);
       expect(find.text('111111'), findsOneWidget);
       expect(find.text('Found User'), findsOneWidget);
       expect(find.text('UID: 551234'), findsOneWidget);
@@ -365,11 +365,12 @@ void main() {
       expect(controller.incomingFriendRequests, isEmpty);
 
       await tester.scrollUntilVisible(
-        find.text('Hidden Name  •  UID: 482917'),
+        find.text('Hidden Name'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('Hidden Name  •  UID: 482917'), findsOneWidget);
+      expect(find.text('Hidden Name'), findsOneWidget);
+      expect(find.text('UID: 482917'), findsOneWidget);
 
       // Single-friend sharing enables ONLY the targeted friend UID
       controller.toggleFriendLocationSharing('482917');
@@ -408,8 +409,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Download VANET LiveTrack'), findsOneWidget);
-      expect(find.text('Phone (Android & iPhone)'), findsOneWidget);
-      expect(find.text('Desktop (Windows / Mac / Linux)'), findsOneWidget);
+      expect(find.text('Android APK'), findsOneWidget);
+      expect(find.text('Download Android APK'), findsOneWidget);
+      expect(find.text('Install on Phone'), findsNothing);
+      expect(find.text('Desktop (Windows / Mac / Linux)'), findsNothing);
     },
   );
 

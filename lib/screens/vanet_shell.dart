@@ -111,6 +111,7 @@ class _VanetShellState extends State<VanetShell> with WidgetsBindingObserver {
                 controller: widget.controller,
                 onOpenMap: () => _setTab(0),
                 onOpenAlerts: () => _setTab(2),
+                onOpenSettings: () => _setTab(3),
               ),
               NotificationsScreen(
                 controller: widget.controller,
@@ -119,95 +120,163 @@ class _VanetShellState extends State<VanetShell> with WidgetsBindingObserver {
               ProfileScreen(controller: widget.controller),
             ],
           ),
-          bottomNavigationBar: Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: const Border(
-                top: BorderSide(color: Color(0xFFE5EAF2), width: 1),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 8,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: NavigationBarTheme(
-              data: NavigationBarThemeData(
-                backgroundColor: Colors.white,
-                indicatorColor: const Color(0xFFE8F1FE),
-                indicatorShape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                height: 64,
-                labelTextStyle: WidgetStateProperty.resolveWith((states) {
-                  final selected = states.contains(WidgetState.selected);
-                  return TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected
-                        ? VanetColors.primaryBlue
-                        : VanetColors.textMuted,
-                  );
-                }),
-                iconTheme: WidgetStateProperty.resolveWith((states) {
-                  final selected = states.contains(WidgetState.selected);
-                  return IconThemeData(
-                    size: 22,
-                    color: selected
-                        ? VanetColors.primaryBlue
-                        : VanetColors.textMuted,
-                  );
-                }),
-              ),
-              child: NavigationBar(
-                selectedIndex: _currentTab,
-                onDestinationSelected: _setTab,
-                elevation: 0,
-                destinations: [
-                  const NavigationDestination(
-                    icon: Icon(Icons.map_outlined),
-                    selectedIcon: Icon(Icons.map_rounded),
-                    label: 'Map',
-                  ),
-                  NavigationDestination(
-                    icon: Badge(
-                      isLabelVisible: pendingPeers > 0,
-                      label: Text('$pendingPeers'),
-                      child: const Icon(Icons.people_outline_rounded),
-                    ),
-                    selectedIcon: Badge(
-                      isLabelVisible: pendingPeers > 0,
-                      label: Text('$pendingPeers'),
-                      child: const Icon(Icons.people_rounded),
-                    ),
-                    label: 'Friends',
-                  ),
-                  NavigationDestination(
-                    icon: Badge(
-                      isLabelVisible: unread > 0,
-                      label: Text('$unread'),
-                      child: const Icon(Icons.notifications_none_rounded),
-                    ),
-                    selectedIcon: Badge(
-                      isLabelVisible: unread > 0,
-                      label: Text('$unread'),
-                      child: const Icon(Icons.notifications_rounded),
-                    ),
-                    label: 'Alerts',
-                  ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.settings_outlined),
-                    selectedIcon: Icon(Icons.settings_rounded),
-                    label: 'Settings',
-                  ),
-                ],
-              ),
-            ),
+          bottomNavigationBar: _ModernBottomNav(
+            currentIndex: _currentTab,
+            pendingPeers: pendingPeers,
+            unreadAlerts: unread,
+            onTap: _setTab,
           ),
         );
       },
+    );
+  }
+}
+
+class _ModernBottomNav extends StatelessWidget {
+  const _ModernBottomNav({
+    required this.currentIndex,
+    required this.pendingPeers,
+    required this.unreadAlerts,
+    required this.onTap,
+  });
+
+  final int currentIndex;
+  final int pendingPeers;
+  final int unreadAlerts;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      (
+        icon: Icons.location_on_outlined,
+        selectedIcon: Icons.location_on_rounded,
+        label: 'Map',
+        badge: 0,
+      ),
+      (
+        icon: Icons.groups_outlined,
+        selectedIcon: Icons.groups_rounded,
+        label: 'Friends',
+        badge: pendingPeers,
+      ),
+      (
+        icon: Icons.notifications_none_rounded,
+        selectedIcon: Icons.notifications_rounded,
+        label: 'Alerts',
+        badge: unreadAlerts,
+      ),
+      (
+        icon: Icons.settings_outlined,
+        selectedIcon: Icons.settings_rounded,
+        label: 'Settings',
+        badge: 0,
+      ),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 68,
+          child: Row(
+            children: List.generate(items.length, (i) {
+              final item = items[i];
+              final selected = i == currentIndex;
+              final activeColor = const Color(0xFF0B43B8);
+              final inactiveColor = const Color(0xFF0F172A);
+              return Expanded(
+                child: InkWell(
+                  onTap: () => onTap(i),
+                  borderRadius: BorderRadius.circular(18),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOut,
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? const Color(0xFFE3EFFF)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Badge(
+                                isLabelVisible: item.badge > 0,
+                                backgroundColor: const Color(0xFFEE1D23),
+                                textColor: Colors.white,
+                                label: Text(
+                                  '${item.badge}',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                child: Icon(
+                                  selected ? item.selectedIcon : item.icon,
+                                  size: 24,
+                                  color: selected ? activeColor : inactiveColor,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: selected
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: selected ? activeColor : inactiveColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (selected)
+                          Positioned(
+                            bottom: 0,
+                            child: Container(
+                              width: 52,
+                              height: 3.5,
+                              decoration: BoxDecoration(
+                                color: activeColor,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
     );
   }
 }
